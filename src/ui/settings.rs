@@ -1,0 +1,256 @@
+use super::{Answer, App,  Msg, col1, line, muted, theme};
+use crate::shortcut::{self, Place};
+use crate::store::Settings;
+use crate::{ingest, lang, launch, steam};
+use eframe::egui::{self, RichText, Ui};
+use std::path::Path;
+
+pub struct State {
+
+    args: String,
+    shared: usize,
+    share_error: Option<String>,
+}
+
+impl State {
+    pub fn new(sttngs2: &Settings) -> Self {
+        Self { args: sttngs2.launch_args.clone(), shared: 0, share_error: None }
+    }
+    pub fn cntshrd(&mut self) {
+        self.shared = ingest::shrdcnt();
+    }
+    pub fn shrd(&mut self, re: Answer<usize>) {
+        self.share_error = re.err();
+        self.cntshrd();
+    }
+}
+
+fn sect(ui: &mut Ui, ttl: &str, foo: impl FnOnce(&mut Ui)) {
+    ui.label(RichText::new(ttl).font(theme::title(18.0)));
+    foo(ui);
+    ui.add_space(8.0);
+    line(ui);
+    ui.add_space(8.0);
+}
+
+fn note(ui: &mut Ui, str1: &str) {
+    ui.add(egui::Label::new(muted(str1)).wrap());
+}
+
+impl App {
+    pub(super) fn cfgpage(&mut self, ui: &mut Ui) {
+        egui::ScrollArea::vertical().id_salt("settings").auto_shrink(false).show(ui, |ui| {
+            col1(ui, |ui| {
+                   sect(ui, tr!("Language"),  |ui| self.langsec(ui));
+                sect(ui, tr!("Start without this window"), |ui| self.lnksec(ui));
+                sect(ui, "Discord", |ui| {
+
+                    if ui.checkbox(&mut self.settings.discord, tr!("Show in Discord what I play")).changed() {
+                        self.save_opts();
+                    }
+                    note(
+                        ui,
+                        tr!(
+                            "Friends see your hero, the size of your party and whether you are in the hideout, the queue or a match. ivey reads this from the game's log, so Deadlock is started with -condebug."
+                        ),
+                    );
+                });
+                sect(ui, tr!("Deadlock API"), |ui| self.api2(ui));
+                sect(ui, tr!("Catalog"), |ui| {
+                    if ui.checkbox(&mut self.settings.show_mature, tr!("Show previews marked as mature")).changed() {
+                        self.save_opts();
+                    }
+                });
+                sect(ui, tr!("Game folder"), |ui| self.gamesect(ui));
+                ui.label(muted(tr!("ivey {0}. Named after Ivy, who was named after the ivy.", env!("CARGO_PKG_VERSION"))));
+                ui.add_space(16.0);
+            })
+        });
+    }
+
+    fn gamesect(&mut self, ui: &mut Ui) {
+        match &self.game {
+            Ok(my_game) => ui.add(egui::Label::new(my_game.dir.display().to_string()).wrap().selectable(true)),
+            Err(e) => ui.add(egui::Label::new(RichText::new(e).color(theme::ERROR)).wrap()),
+        };
+        self.gamebtns(ui);
+        ui.horizontal(|ui| {
+            if let Ok(my_game) = &self.game
+                && ui.button(tr!("Open game folder")).clicked()
+            {
+                self.open_dir(&my_game.dir.clone());
+            }
+            if ui.button(tr!("Open mods folder")).clicked() {
+                 self.open_dir(&crate::library::modsdir());
+            }
+        });
+
+        ui.add_space(8.0);
+        let label = ui.label(tr!("Extra launch options"));
+        let fld1 = ui
+            .add(egui::TextEdit::singleline(&mut  self.prefs.args).hint_text("-novid").desired_width(360.0))
+            .labelled_by(label.id);
+        if fld1.changed() {
+            self.settings.launch_args = self.prefs.args.trim().to_owned();
+            self.save_opts();
+        }
+        if self.settings.without_dmm || self.mods.dmm {
+            ui.add_space(8.0);
+            if ui.checkbox(&mut self.settings.without_dmm, tr!("Leave out what Deadlock Mod Manager loads")).changed() {
+                self.save_opts();
+            }
+            note(ui, tr!("Otherwise its mods load too, and win over those of ivey."));
+        }
+        ui.add_space(8.0);
+        let rd = self.game.is_ok() && !self.running;
+        if ui.add_enabled(rd, egui::Button::new(tr!("Restore the game folder"))).clicked()
+            && let Ok(my_game) = self.game.clone()
+        {
+            self.spawn(move || Msg::Restored(super::ans1(launch::unset(&my_game))));
+        }
+        note(ui, tr!("Takes ivey's changes out of the game. They come back the next time you press Play."));
+    }
+
+    pub(super) fn gamebtns(&mut self, ui:   &mut Ui) {
+        ui.horizontal(|ui| {
+            if ui.button(tr!("Choose folder")).clicked() {
+                let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+                std::thread::spawn(move || {
+                    if let Some(dir) = rfd::FileDialog::new().set_title(tr!("Choose the Deadlock folder")).pick_folder() {
+                        let _ = tx.send(Msg::GameFolder(dir));
+                        ctx.request_repaint();
+                    }
+                });
+            }
+            let l = if self.settings.game_dir.is_some() { tr!("Find it in Steam") } else { tr!("Search again") };
+            // meh
+            if ui.button(l).clicked() {
+                self.settings.game_dir = None;
+                self.save_opts();
+                self.lfg();
+            }
+        });
+    }
+
+    fn lfg(&mut self) {
+        self.game = super::ans1(steam::find(self.settings.game_dir.as_deref()));
+           self.gmfnts();
+        match &self.game {
+            Ok(_) => {
+                self.say(tr!("Deadlock was found"));
+                self.look();
+            }
+            Err(e) => self.fail(e.clone()),
+        }
+    }
+
+
+    pub(super) fn gm_chsn(&mut self, picked: &Path) {
+        match steam::game_from(picked) {
+            Some(dir)   => {
+                if self.settings.game_dir.as_ref() != Some(&dir) {
+                    self.settings.game_version = None;
+                }
+                self.settings.game_dir = Some(dir);
+                self.save_opts();
+                self.lfg();
+            }
+            None => self.fail(tr!("Deadlock is not in {0}", picked.display())),
+        }
+    }
+
+    fn langsec(&mut self, ui: &mut Ui) {
+        self.fntwant();
+        let syste = tr!("Same as the system");
+        let mut code = self.settings.language.clone();
+        let shown = lang::ALL.iter().find(|l| Some(l.code) == code.as_deref()).map_or(syste, |l| l.name);
+        let cmb = egui::ComboBox::from_id_salt("language").width(200.0).selected_text(shown).height(500.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut code, None, syste);
+            for language_2 in lang::ALL.iter().filter(|l| !self.font_missing || !super::ndsfallb(l.name)) {
+                ui.selectable_value(&mut code, Some(language_2.code.to_owned()), language_2.name);
+            }
+        });
+        let shown = shown.to_owned();
+         cmb.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {shown}", tr!("Language"))));
+        if code != self.settings.language {
+            lang::set(code.as_deref());
+
+
+            self.settings.language = code;
+
+            self.notice = None;
+            self.prefs.share_error = None;
+            self.browse.error = None;
+            self.optimize.error = None;
+            if self.game.is_err() {
+                self.game = super::ans1(steam::find(self.settings.game_dir.as_deref()));
+            }
+            self.save_opts();
+        }
+        note(ui, tr!("Mod names and descriptions stay as their authors wrote them."));
+    }
+
+    fn lnksec(&mut self, ui: &mut Ui) {
+        if ui.checkbox(&mut self.settings.quiet, tr!("Quiet mode")).changed() {
+            self.save_opts();
+        }
+        note(
+            ui,
+            tr!(
+                "Opening ivey starts Deadlock with your mods and leaves an icon in the tray. This window opens by itself only when something needs you: a mod that may be broken after an update, or a start that failed. Otherwise click the icon, or open ivey again while the game runs."
+            ),
+        );
+        ui.add_space(8.0);
+        note(ui, tr!("A shortcut loads your mods and starts Deadlock right away."));
+        ui.horizontal(|ui| {
+            for (pos1, lbl1) in [(Place::Desktop, tr!("Create desktop shortcut")), (Place::Menu, tr!("Add to applications menu"))]
+            {
+                if ui.button(lbl1).clicked() {
+                    match shortcut::mk4(pos1)  {
+                        Ok(pth) => self.say(tr!("Created {0}", pth.display())),
+                        Err(e) => self.fail(tr!("The shortcut could not be created: {0}", format!("{e:#}"))),
+                    }
+                }
+            }
+        });
+        if self.game.as_ref().is_ok_and(|gm_2| !steam::sndbx(gm_2))
+            && let Ok(optn) = shortcut::lnchoptio()
+        {
+            ui.add_space(4.0);
+            ui.label(tr!("Use Steam's own Play button"));
+            note(ui, tr!("Paste this into Deadlock's launch options in Steam, and your mods load from there too."));
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Copy")).clicked() {
+                    ui.ctx().copy_text(optn.clone());
+                    self.say(tr!("Copied"));
+                }
+                ui.add(egui::Label::new(RichText::new(optn).monospace()).truncate().selectable(true));
+            });
+        }
+    }
+
+    fn api2(&mut self, ui: &mut Ui) {
+        if ui.checkbox(&mut self.settings.ingest, tr!("Share matches with the Deadlock API")).changed() {
+            self.save_opts();
+        }
+        note(
+            ui,
+            tr!(
+                "Sends the ID and replay key of matches you open in the game to deadlock-api.com, which stats sites use. If ivey isn't running, they are sent the next time it is, as long as Steam still has them."
+            ),
+        );
+        ui.add_enabled_ui(self.settings.ingest, |ui| {
+            if ui.checkbox(&mut self.settings.ingest_account, tr!("Include my Steam account number")).changed() {
+                self.save_opts();
+            }
+        });
+        note(ui, tr!("Lets the site credit the matches to you. Without it, no account is named."));
+        if  self.settings.ingest {
+            match &self.prefs.share_error {
+                Some(e) => ui.add(egui::Label::new(RichText::new(e).color(theme::ERROR)).wrap()),
+                None => ui.label(tr!("{0} matches shared so far", self.prefs.shared)),
+            };
+        }
+    }
+}

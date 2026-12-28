@@ -1,0 +1,200 @@
+name: Build and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          manifest = pathlib.Path('Cargo.toml').read_text(encoding='utf-8')
+          package = re.search(r'^\[package\]\s*$(.*?)(?=^\[|\Z)', manifest, re.M | re.S)
+          if package is None:
+              raise SystemExit('Cargo.toml has no [package] section')
+          match = re.search(r'^version\s*=\s*"([^"]+)"', package.group(1), re.M)
+          if match is None or re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', match.group(1)) is None:
+              raise SystemExit('Installer version must be numeric major.minor.patch')
+          version = match.group(1)
+          major, minor, patch = map(int, version.split('.'))
+          if major > 255 or minor > 255 or patch > 65535:
+              raise SystemExit('Version exceeds Windows Installer limits (255.255.65535)')
+          if os.environ['GITHUB_REF_TYPE'] == 'tag' and os.environ['GITHUB_REF_NAME'] != 'v' + version:
+              raise SystemExit(f'Tag must match Cargo.toml version: v{version}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'version={version}', file=output)
+          PY
+
+  windows:
+    needs: version
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaging tools
+        shell: pwsh
+        run: |
+          choco install wixtoolset --version=3.14.1.20250415 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Chocolatey failed to install WiX 3' }
+          choco install innosetup --version=6.7.1 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Chocolatey failed to install Inno Setup 6' }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Windows application
+        run: cargo build --release --locked
+      - name: Build MSI and EXE installers
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $payload = Join-Path $env:RUNNER_TEMP 'ivey-payload'
+          $obj = Join-Path $env:RUNNER_TEMP 'ivey-wix'
+          $out = Join-Path $env:RUNNER_TEMP 'ivey-installers'
+          New-Item -ItemType Directory -Force $payload, $obj, $out | Out-Null
+          Copy-Item target/release/ivey.exe $payload
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.txt, assets/fonts/OFL.txt $payload
+          $candle = Get-ChildItem 'C:\Program Files (x86)\WiX Toolset v3*\bin\candle.exe' | Select-Object -Last 1 -ExpandProperty FullName
+          $light = Join-Path (Split-Path $candle) 'light.exe'
+          $iscc = (Get-Item 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe').FullName
+          if (!(Test-Path $candle) -or !(Test-Path $light) -or !(Test-Path $iscc)) { throw 'Expected WiX v3 and Inno Setup 6 executables' }
+          & $candle -arch x64 "-dMsiVersion=$env:APP_VERSION" "-dPayloadDir=$payload" -out (Join-Path $obj 'ivey.wixobj') packaging/windows/ivey.wxs
+          if ($LASTEXITCODE -ne 0) { throw 'WiX compile failed' }
+          & $light -out (Join-Path $out 'ivey-windows-x64.msi') (Join-Path $obj 'ivey.wixobj')
+          if ($LASTEXITCODE -ne 0) { throw 'WiX link/validation failed' }
+          & $iscc "/DAppVersion=$env:APP_VERSION" "/DPayloadDir=$payload" "/DOutputDir=$out" packaging/windows/ivey.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compile failed' }
+          @('ivey-windows-x64.msi', 'ivey-windows-x64-setup.exe') | ForEach-Object {
+            if (!(Test-Path (Join-Path $out $_))) { throw "Installer missing: $_" }
+          }
+      - name: Silent install/uninstall smoke tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'ivey-installers'
+          $msi = Join-Path $out 'ivey-windows-x64.msi'
+          $setup = Join-Path $out 'ivey-windows-x64-setup.exe'
+          $log = Join-Path $env:RUNNER_TEMP 'ivey-msi.log'
+          try {
+            $process = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart', '/L*v', "`"$log`"") -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) { throw "MSI install exit: $($process.ExitCode)" }
+            $installed = Join-Path $env:ProgramFiles 'ivey\ivey.exe'
+            if (!(Test-Path $installed)) { throw "MSI did not install $installed" }
+            @('LICENSE', 'THIRD_PARTY_LICENSES.txt', 'OFL.txt') | ForEach-Object {
+              if (!(Test-Path (Join-Path (Split-Path $installed) $_))) { throw "MSI missing $_" }
+            }
+            @('NOTICE.md', 'README.md') | ForEach-Object {
+              if (Test-Path (Join-Path (Split-Path $installed) $_)) { throw "MSI contains $_" }
+            }
+            $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ivey\ivey.lnk'
+            if (!(Test-Path $shortcut)) { throw "MSI did not create $shortcut" }
+            $process = Start-Process msiexec.exe -ArgumentList @('/x', "`"$msi`"", '/qn', '/norestart', '/L*v', "`"$log`"") -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) { throw "MSI uninstall exit: $($process.ExitCode)" }
+            if (Test-Path $installed) { throw "MSI uninstall left $installed" }
+            if (Test-Path $shortcut) { throw "MSI uninstall left $shortcut" }
+          } catch {
+            if (Test-Path $log) { Get-Content $log -Tail 100 }
+            throw
+          }
+          $process = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "EXE install exit: $($process.ExitCode)" }
+          $appdir = Join-Path $env:LOCALAPPDATA 'Programs\ivey'
+          if (!(Test-Path (Join-Path $appdir 'ivey.exe'))) { throw 'EXE did not install ivey.exe' }
+          @('LICENSE', 'THIRD_PARTY_LICENSES.txt', 'OFL.txt') | ForEach-Object {
+            if (!(Test-Path (Join-Path $appdir $_))) { throw "EXE missing $_" }
+          }
+          @('NOTICE.md', 'README.md') | ForEach-Object {
+            if (Test-Path (Join-Path $appdir $_)) { throw "EXE contains $_" }
+          }
+          $uninstall = Join-Path $appdir 'unins000.exe'
+          $process = Start-Process $uninstall -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "EXE uninstall exit: $($process.ExitCode)" }
+          if (Test-Path (Join-Path $appdir 'ivey.exe')) { throw 'EXE uninstall left ivey.exe' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            ${{ runner.temp }}/ivey-installers/ivey-windows-x64.msi
+            ${{ runner.temp }}/ivey-installers/ivey-windows-x64-setup.exe
+          if-no-files-found: error
+
+  linux:
+    uses: ./.github/workflows/package-linux.yml
+    permissions:
+      contents: read
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: release/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: release/linux
+      - name: Check release payload and generate checksums
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import shutil
+
+          windows = pathlib.Path('release/windows')
+          linux = pathlib.Path('release/linux')
+          expected = {
+              windows: {'.msi': 'ivey-windows-x64.msi', '.exe': 'ivey-windows-x64-setup.exe'},
+              linux: {'.deb': None, '.rpm': None, '.flatpak': None},
+          }
+          dest = pathlib.Path('release/assets')
+          dest.mkdir(parents=True, exist_ok=True)
+          sources = []
+          for folder, extensions in expected.items():
+              files = [p for p in folder.rglob('*') if p.is_file()]
+              for ext, filename in extensions.items():
+                  found = [p for p in files if p.suffix.lower() == ext and (filename is None or p.name == filename)]
+                  if len(found) != 1:
+                      raise SystemExit(f'Expected exactly one {ext} in {folder}, got {found}')
+                  sources += found
+              if set(files) != set(sources).intersection(files):
+                  raise SystemExit(f'Unexpected files in {folder}: {set(files) - set(sources)}')
+          if len({p.name for p in sources}) != len(sources):
+              raise SystemExit('Release asset filename collision')
+          checksums = []
+          for source in sources:
+              target = dest / source.name
+              shutil.copyfile(source, target)
+              if target.stat().st_size == 0:
+                  raise SystemExit(f'Empty release asset: {target}')
+              digest = hashlib.sha256(target.read_bytes()).hexdigest()
+              checksums.append(f'{digest}  {target.name}\n')
+              print(f'{target}: {target.stat().st_size} bytes, sha256 {digest}')
+          (dest / 'SHA256SUMS').write_text(''.join(sorted(checksums)), encoding='utf-8')
+          PY
+      - name: Publish tag release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" release/assets/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

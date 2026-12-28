@@ -1,0 +1,3 @@
+#!/bin/sh
+# Steam, Flatpak Steam and Snap Steam are host applications, not sandbox apps.
+exec flatpak-spawn --host "${0##*/}" "$@"

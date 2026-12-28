@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.iveymm.ivey</id>
+  <name>ivey</name>
+  <summary>Deadlock mod manager and launcher</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>Manage Deadlock mods and launch the game with your selected mods.</p>
+  </description>
+  <launchable type="desktop-id">io.github.iveymm.ivey.desktop</launchable>
+  <url type="homepage">https://github.com/nyakokitsu/ivey</url>
+  <provides><binary>ivey</binary></provides>
+</component>

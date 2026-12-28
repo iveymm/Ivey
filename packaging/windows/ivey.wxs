@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- Keep UpgradeCode stable across every MSI release. Product Id is generated anew. -->
+  <Product Id="*" Name="ivey" Language="1033" Version="$(var.MsiVersion)"
+           Manufacturer="ivey" UpgradeCode="B9D2D96D-DC3C-4542-A2A8-F421A0F22195">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ivey is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="ivey" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="IVEYPROGRAMMENU" Name="ivey" />
+      </Directory>
+    </Directory>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="2F79F932-9180-4F8E-83EA-F5AA4ABDE55B" Win64="yes">
+        <File Id="IveyExe" Name="ivey.exe" Source="$(var.PayloadDir)\ivey.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="License" Guid="DD12A38F-C044-4D0D-BAC6-F7210D47331B" Win64="yes">
+        <File Id="LicenseFile" Name="LICENSE" Source="$(var.PayloadDir)\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyLicenses" Guid="B175F410-1227-4B5A-AB4C-25298BCC631F" Win64="yes">
+        <File Id="ThirdPartyLicensesFile" Name="THIRD_PARTY_LICENSES.txt" Source="$(var.PayloadDir)\THIRD_PARTY_LICENSES.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="FontLicense" Guid="23EB197D-C701-4223-AD6F-7E43C0BFA47B" Win64="yes">
+        <File Id="FontLicenseFile" Name="OFL.txt" Source="$(var.PayloadDir)\OFL.txt" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <!-- Current-user shortcut is keyed in HKCU, independently of machine-scoped files. -->
+    <DirectoryRef Id="IVEYPROGRAMMENU">
+      <Component Id="StartMenuShortcut" Guid="BF00EA30-923C-4565-923E-FA4A9F75F6F6">
+        <Shortcut Id="IveyStartMenu" Name="ivey" Target="[#IveyExe]" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveIveyProgramMenu" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\ivey\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Complete" Title="ivey" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="ThirdPartyLicenses" />
+      <ComponentRef Id="FontLicense" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>

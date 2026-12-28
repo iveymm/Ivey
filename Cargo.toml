@@ -1,0 +1,67 @@
+[package]
+name = "ivey"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A small, native mod manager and launcher for Deadlock"
+repository = "https://github.com/iveymm/Ivey"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23"
+bcdec_rs = "0.2"
+bzip2 = "0.6"
+crc32fast = "1.5"
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "clipboard", "accesskit"] }
+glam = "0.34"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+lz4_flex = { version = "1", default-features = false, features = ["std"] }
+md-5 = "0.10"
+rar-reader = "0.1"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3"] }
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
+sha2 = "0.11"
+skrifa = { version = "0.49", default-features = false }
+sys-locale = "0.3.2"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy", "gzip", "json"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "lzma"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.dev.package."*"]
+opt-level = 1

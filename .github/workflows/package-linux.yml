@@ -1,0 +1,74 @@
+name: Package Linux
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    # Flatpak Builder from Ubuntu 22.04 calls the appstream-compose binary,
+    # which the freedesktop 26.08 SDK no longer provides.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaging and native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev rpm flatpak flatpak-builder desktop-file-utils appstream
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Build Linux executable
+        run: cargo build --release --locked
+      - name: Validate desktop metadata
+        run: |
+          desktop-file-validate packaging/linux/io.github.iveymm.ivey.desktop
+          appstreamcli validate --no-net packaging/linux/io.github.iveymm.ivey.metainfo.xml
+      - name: Install Flatpak SDK and runtime
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+      - name: Build DEB, RPM and Flatpak
+        run: bash packaging/linux/package.sh target/release/ivey dist
+      - name: Inspect all packages
+        run: |
+          set -euo pipefail
+          version=$(python3 - <<'PY'
+          import pathlib, re
+          manifest = pathlib.Path('Cargo.toml').read_text(encoding='utf-8')
+          package = re.search(r'^\[package\]\s*$(.*?)(?=^\[|\Z)', manifest, re.M | re.S)
+          if package is None:
+              raise SystemExit('Cargo.toml has no [package] section')
+          match = re.search(r'^version\s*=\s*"([^"]+)"', package.group(1), re.M)
+          if match is None or re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', match.group(1)) is None:
+              raise SystemExit('Unsupported package version')
+          print(match.group(1))
+          PY
+          )
+          test -s "dist/ivey_${version}_amd64.deb"
+          test -s "dist/ivey-${version}-1.x86_64.rpm"
+          test -s "dist/ivey-${version}-x86_64.flatpak"
+          dpkg-deb --info "dist/ivey_${version}_amd64.deb"
+          dpkg-deb --contents "dist/ivey_${version}_amd64.deb"
+          rpm -qip "dist/ivey-${version}-1.x86_64.rpm"
+          rpm -qlp "dist/ivey-${version}-1.x86_64.rpm"
+          for name in LICENSE THIRD_PARTY_LICENSES.txt OFL.txt; do
+            dpkg-deb --fsys-tarfile "dist/ivey_${version}_amd64.deb" | tar -t | grep -Fx "./usr/share/licenses/ivey/$name"
+            rpm -qlp "dist/ivey-${version}-1.x86_64.rpm" | grep -Fx "/usr/share/licenses/ivey/$name"
+          done
+          if dpkg-deb --fsys-tarfile "dist/ivey_${version}_amd64.deb" | tar -t | grep -Ei '/(NOTICE|README)\.md$'; then exit 1; fi
+          if rpm -qlp "dist/ivey-${version}-1.x86_64.rpm" | grep -Ei '/(NOTICE|README)\.md$'; then exit 1; fi
+          flatpak install --user --noninteractive --assumeyes "dist/ivey-${version}-x86_64.flatpak"
+          flatpak info --user --show-metadata io.github.iveymm.ivey
+          flatpak run --command=sh io.github.iveymm.ivey -c 'test -s /app/share/licenses/ivey/LICENSE && test -s /app/share/licenses/ivey/THIRD_PARTY_LICENSES.txt && test -s /app/share/licenses/ivey/OFL.txt && ! find /app -iname NOTICE.md -o -iname README.md | grep -q .'
+          sha256sum dist/*.deb dist/*.rpm dist/*.flatpak
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.flatpak
+          if-no-files-found: error
