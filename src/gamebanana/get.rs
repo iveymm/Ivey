@@ -11,6 +11,41 @@ pub fn ftch(path: &str, q: &[(&str, &str)]) -> Result<Value> {
 
 pub fn ask(pth: &str, query: &[(&str, &str)]) -> Result<(u16, Value)> {
     let (statuss1, bdy) = net::get(&format!("{API}/{pth}"), query, 32 << 20)?;
+    parse_answer(statuss1, &bdy)
+}
+
+// Only the RemoteInstall endpoint carries a pairing key in its URL. Do not
+// follow even same-origin redirects: a redirect can change both host and scheme.
+pub fn ask_remote(member: u64, key: &str, alias: &str) -> Result<(u16, Value)> {
+    let url = format!("{API}/RemoteInstall/{member}/{key}/{alias}");
+    let (status, body) = net::get_secret(&url, &[], 32 << 20)?;
+    parse_remote_answer(status, &body)
+}
+
+fn parse_remote_answer(status: u16, body: &[u8]) -> Result<(u16, Value)> {
+    if (300..400).contains(&status) {
+        bail!(tr!("GameBanana refused the request (HTTP {0})", status));
+    }
+    parse_answer(status, body)
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    #[test]
+    fn redirect_responses_are_rejected_without_using_location_or_body() {
+        for status in [301, 302, 303, 307, 308] {
+            // Redirect responses do not need to be JSON; never parse them as
+            // queue responses or disclose a Location containing the key.
+            let error = parse_remote_answer(status, b"redirect to http://elsewhere/secret").unwrap_err();
+            assert!(format!("{error:#}").contains(&status.to_string()));
+            assert!(!format!("{error:#}").contains("secret"));
+        }
+    }
+}
+
+fn parse_answer(statuss1: u16, bdy: &[u8]) -> Result<(u16, Value)> {
     let v =
         serde_json::from_slice(&bdy).with_context(|| tr!("GameBanana sent an answer that can't be read (HTTP {0})", statuss1))?;
     Ok((statuss1, v))

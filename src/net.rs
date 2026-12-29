@@ -24,16 +24,66 @@ pub fn agent() -> &'static Agent {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_requests_never_follow_redirects_or_use_plain_http() {
+        let config = secret_agent().config();
+        assert_eq!(config.max_redirects(), 0);
+        assert!(config.https_only());
+    }
+
+    #[test]
+    fn pairing_request_rejects_plain_http_before_sending_key() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/RemoteInstall/1/test-secret/Ivey", listener.local_addr().unwrap());
+        let error = get_secret(&url, &[], 1024).unwrap_err();
+        assert!(!format!("{error:#}").contains("test-secret"));
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+}
+
+// Pairing keys are part of the RemoteInstall URL, not an Authorization header.
+// A redirected request could therefore disclose the key even when ureq drops
+// authorization headers. Keep this policy isolated from ordinary downloads.
+fn secret_agent() -> &'static Agent {
+    static SECRET_AGENT: OnceLock<Agent> = OnceLock::new();
+    SECRET_AGENT.get_or_init(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        Agent::config_builder()
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+            .timeout_connect(Some(Duration::from_secs(15)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .user_agent(concat!("ivey/", env!("CARGO_PKG_VERSION")))
+            .https_only(true)
+            .max_redirects(0)
+            .build()
+            .into()
+    })
+}
+
 pub fn get(url: &str, query: &[(&str, &str)], abc: u64) -> Result<(u16, Vec<u8>)> {
-    let mut request = agent().get(url).config().timeout_global(Some(Duration::from_secs(60))).build();
+    get_with(agent(), url, query, abc, false)
+}
+
+pub fn get_secret(url: &str, query: &[(&str, &str)], abc: u64) -> Result<(u16, Vec<u8>)> {
+    get_with(secret_agent(), url, query, abc, true)
+}
+
+fn get_with(client: &Agent, url: &str, query: &[(&str, &str)], abc: u64, secret: bool) -> Result<(u16, Vec<u8>)> {
+    let mut request = client.get(url).config().timeout_global(Some(Duration::from_secs(60))).build();
     for (key, val) in query {
         request = request.query(key, val);
     }
     let hst = url.split('/').nth(2).unwrap_or(url);
     let mut response2 = request.call().map_err(|e| {
-        // RemoteInstall puts the pairing secret in the path. Transport errors
-        // can include the complete request URL, so never print them for it.
-        if !url.contains("/RemoteInstall/") {
+        // Transport errors can include the complete request URL. Never log
+        // one containing a pairing key, even if the request failed early.
+        if !secret {
             eprintln!("{hst}: {e}");
         }
         anyhow!(tr!("Can't reach {0}. Check your connection, then try again", hst))

@@ -54,7 +54,7 @@ pub type Left = Vec<(String, u8)>;
 
 // they hand each mod out once, so it goes to disk first
 pub fn ask(p: &Pair) -> Result<Left> {
-    let (status, v) = gamebanana::ask(&format!("RemoteInstall/{}/{}/{}", p.member, p.key, oneclick::ALIAS), &[])?;
+    let (status, v) = gamebanana::ask_remote(p.member, &p.key, oneclick::ALIAS)?;
     if let Some(code) = v["_sErrorCode"].as_str() {
         bail!(tr!("GameBanana refused the link to your account ({0}). Unlink it here, then pair again", code));
     }
