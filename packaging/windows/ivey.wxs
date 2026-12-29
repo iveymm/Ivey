@@ -27,6 +27,15 @@
       <Component Id="FontLicense" Guid="23EB197D-C701-4223-AD6F-7E43C0BFA47B" Win64="yes">
         <File Id="FontLicenseFile" Name="OFL.txt" Source="$(var.PayloadDir)\OFL.txt" KeyPath="yes" />
       </Component>
+      <Component Id="UrlHandlerCandidate" Guid="2A0BC955-4DBE-49D7-92F9-719EB1E1BC7C" Win64="yes">
+        <!-- An available handler only: do not claim HKCR\ivey or a user default. -->
+        <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey" Type="string" Value="URL:ivey" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey" Name="URL Protocol" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey\shell\open\command" Type="string" Value="&quot;[#IveyExe]&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKLM" Key="Software\ivey\Capabilities" Name="ApplicationName" Type="string" Value="ivey" />
+        <RegistryValue Root="HKLM" Key="Software\ivey\Capabilities\URLAssociations" Name="ivey" Type="string" Value="Ivey.ivey" />
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="ivey" Type="string" Value="Software\ivey\Capabilities" />
+      </Component>
     </DirectoryRef>
     <!-- Current-user shortcut is keyed in HKCU, independently of machine-scoped files. -->
     <DirectoryRef Id="IVEYPROGRAMMENU">
@@ -38,6 +47,7 @@
     </DirectoryRef>
     <Feature Id="Complete" Title="ivey" Level="1">
       <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="UrlHandlerCandidate" />
       <ComponentRef Id="License" />
       <ComponentRef Id="ThirdPartyLicenses" />
       <ComponentRef Id="FontLicense" />

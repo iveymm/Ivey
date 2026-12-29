@@ -156,3 +156,15 @@ pub fn det2(k: Kind, id: u64) ->   Result<Details> {
         files: files(&value["_aFiles"]),
     })
 }
+
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub name: String,
+    pub pic: Option<String>,
+}
+
+pub fn member(id: u64) -> Result<Member> {
+    let v = ftch(&format!("Member/{id}/ProfilePage"), &[])?;
+    let pic = v["_sAvatarUrl"].as_str().filter(|u| u.starts_with("https://images.gamebanana.com/"));
+    Ok(Member { name: v["_sName"].as_str().context(tr!("GameBanana sent an unexpected answer"))?.to_owned(), pic: pic.map(Into::into) })
+}

@@ -27,12 +27,16 @@ pub enum Msg {
     Played(Answer<()>),
     Late(Option<String>),
     Running(bool),
-    Front(String),
+    Front(String, mpsc::Sender<()>),
     Files(Vec<PathBuf>),
     GameFolder(PathBuf),
     Shared(Answer<usize>),
     Restored(Answer<()>),
     Font(Option<egui::FontData>),
+    Clicked(lists::Clicked),
+    Queued(Answer<Option<lists::Clicked>>),
+    Member(u64, Answer<gamebanana::Member>),
+    Links(bool, Answer<()>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,4 +90,5 @@ pub enum Dialog {
     Preview(Box<preview::Open>),
     Dmm(Box<dmm::Open>),
     Server(Box<servers::Going>),
+    Pair(Box<gb::Asked>),
 }

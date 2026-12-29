@@ -102,6 +102,10 @@ impl App {
 
             }
                Msg::Joined(result2) => self.recv3(Msg::Played(result2.map(|_| ()))),
+            Msg::Clicked(o) => self.clickdone(o, false),
+            Msg::Queued(r) => self.far(r),
+            Msg::Member(rqst, r) => self.who(rqst, r),
+            Msg::Links(on, r) => self.links(on, r),
             Msg::Traits(foun) => self.trtsdone(foun),
             Msg::Played(result2) => {
                 self.asked = Some(Instant::now());
@@ -154,15 +158,18 @@ impl App {
                     self.look();
                 }
             }
-            Msg::Front(text) => {
+            Msg::Front(text, ack) => {
                 self.leaving = false;
-                if !text.is_empty() {
+                if crate::oneclick::is(&text) {
+                    self.byurl(&text);
+                } else if !text.is_empty() {
                     self.fail(text);
                 }
                 self.look();
-                   for command in [egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus] {
+                for command in [egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus] {
                     self.ctx.send_viewport_cmd(command);
                 }
+                let _ = ack.send(());
             }
             Msg::Files(paths3) => self.addfls(paths3),
             Msg::GameFolder(dir) => self.gm_chsn(&dir),

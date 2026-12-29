@@ -2,7 +2,9 @@ use super::{Answer, App,  Msg, col1, line, muted, theme};
 use crate::shortcut::{self, Place};
 use crate::store::Settings;
 use crate::{ingest, lang, launch, steam};
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
+use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Ui, vec2};
+use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 
 pub struct State {
@@ -37,12 +39,43 @@ fn note(ui: &mut Ui, str1: &str) {
     ui.add(egui::Label::new(muted(str1)).wrap());
 }
 
+const VIDS: [&str; 7] =
+    ["Ob_EDY9Eiis", "tE_aglWDP-I", "r58VsASyOco", "2SPBl2o7qH8", "fyvJ2wCTpas", "rwAg0klZlAA", "w-fdt6nyGyA"];
+
+fn madeby(ui: &mut Ui) {
+    let f = |strike: bool| TextFormat {
+        font_id: FontId::proportional(13.0),
+        color: Color32::PLACEHOLDER,
+        strikethrough: Stroke::new(if strike { 1.0 } else { 0.0 }, theme::MUTED),
+        ..TextFormat::default()
+    };
+    let mut job = LayoutJob::default();
+    job.append("made with", 0.0, f(false));
+    job.append("by ", 30.0, f(false));
+    job.append("Alvin and the Chipmunks", 0.0, f(true));
+    job.append(" Ivey developers", 0.0, f(false));
+    let g = ui.painter().layout_job(job);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x, 32.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "made with ivy by Ivey developers"));
+    let lit = resp.hovered() || resp.has_focus();
+    let at = r.left_center() - vec2(0.0, g.size().y / 2.0);
+    // 9 is where "by" starts, the gap is before it
+    let x = at.x + g.pos_from_cursor(CCursor::new(9)).left() - 15.0;
+    ui.painter().galley(at, g, if lit { theme::TEXT } else { theme::MUTED });
+    super::ivy::leaf(ui.painter(), egui::pos2(x, r.center().y + 7.0), 14.0, 0.0, theme::ACCENT, theme::LEAF_DARK);
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        let n = RandomState::new().hash_one(0) as usize % VIDS.len();
+        ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://youtu.be/{}", VIDS[n])));
+    }
+}
+
 impl App {
     pub(super) fn cfgpage(&mut self, ui: &mut Ui) {
         egui::ScrollArea::vertical().id_salt("settings").auto_shrink(false).show(ui, |ui| {
             col1(ui, |ui| {
                    sect(ui, tr!("Language"),  |ui| self.langsec(ui));
                 sect(ui, tr!("Start without this window"), |ui| self.lnksec(ui));
+                sect(ui, "GameBanana", |ui| self.gbsect(ui));
                 sect(ui, "Discord", |ui| {
 
                     if ui.checkbox(&mut self.settings.discord, tr!("Show in Discord what I play")).changed() {
@@ -62,6 +95,7 @@ impl App {
                     }
                 });
                 sect(ui, tr!("Game folder"), |ui| self.gamesect(ui));
+                madeby(ui);
                 ui.label(muted(tr!("ivey {0}. Named after Ivy, who was named after the ivy.", env!("CARGO_PKG_VERSION"))));
                 ui.add_space(16.0);
             })

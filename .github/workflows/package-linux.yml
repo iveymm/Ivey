@@ -19,6 +19,10 @@ jobs:
           sudo apt-get install -y libasound2-dev rpm flatpak flatpak-builder desktop-file-utils appstream
       - name: Install Rust
         run: rustup update stable --no-self-update && rustup default stable
+      - name: Test Linux application
+        run: |
+          python3 -m unittest discover -s tests -v
+          cargo test --release --locked
       - name: Build Linux executable
         run: cargo build --release --locked
       - name: Validate desktop metadata

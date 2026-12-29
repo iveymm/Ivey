@@ -17,10 +17,12 @@ mod launch;
 mod library;
 mod model;
 mod net;
+mod oneclick;
 mod patch;
 mod perf;
 mod presence;
 mod quiet;
+mod remote;
 mod servers;
 mod shortcut;
 mod steam;
@@ -41,6 +43,7 @@ const HELP: &str = "ivey, a mod manager for Deadlock
   ivey play --without-mods  start the unmodified game
   ivey run -- %command%     for Steam's launch options: load mods, then run the command
   ivey ingest               share new matches now, if sharing is on
+  ivey <link>               install from a GameBanana 1-click link
   ivey restore              undo every change ivey made to the game folder";
 
 #[cfg(windows)]
@@ -78,6 +81,9 @@ fn main() -> ExitCode {
             }
         }
           return wnd(None);
+    }
+    if let Some(l) = ws.first().filter(|w| oneclick::is(w)) {
+        return wnd(Some((*l).to_owned()));
     }
     //todo
     if !matches!(ws[0], "play" | "window" | "stay") {
@@ -155,7 +161,7 @@ fn play(w: bool, clai: Option<store::Lock>) -> ExitCode {
 }
 
 fn wnd(problem: Option<String>) -> ExitCode {
-    let failed = problem.is_some();
+    let failed = problem.as_ref().is_some_and(|p| !oneclick::is(p));
     match ui::open(problem) {
         Ok(()) if !failed => ExitCode::SUCCESS,
         Ok(()) => ExitCode::FAILURE,

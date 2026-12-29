@@ -4,7 +4,8 @@ impl App {
     pub fn new(ctx: &Context, problem: Option<String>, on1: bool) -> Self {
         theme::inst3(ctx);
         let (tx, rx) = mpsc::channel();
-        let mut problem = problem;
+        let url = problem.clone().filter(|p| crate::oneclick::is(p));
+        let mut problem = problem.filter(|_| url.is_none());
         let settings2 = osa(Settings::load(), &Settings::path(), &mut problem);
         crate::lang::set(settings2.language.as_deref());
         let lib = osa(Library::load(), &store::dir().join("library.json"), &mut problem);
@@ -45,12 +46,14 @@ impl App {
             optimize: optimize::State::default(),
             crosshair: crosshair::State::default(),
             servers: servers::State::default(),
+            gb: gb::State::default(),
         };
         if on1 {
             library::cln_up();
             app3.mods.dmm   = crate::dmm::pres3();
             app3.wtch();
             app3.chk2();
+            app3.gb_on();
             let used2: Vec<String>  = app3.library.mods.iter().filter_map(|m| m.thumb.clone()).collect();
             std::thread::spawn(move || images::prune(&used2));
         }
@@ -58,6 +61,9 @@ impl App {
         app3.libchgd();
         if ndsfallb(crate::lang::cur3().name) {
             app3.fntwant();
+        }
+        if let Some(u) = url {
+            app3.byurl(&u);
         }
         app3
     }
@@ -81,18 +87,9 @@ impl App {
     }
 
     pub fn wtch(&self) {
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());  // hz
-        std::thread::spawn(move || {
-            loop {
-                if let Some(text) = calld() {
-                    if tx.send(Msg::Front(text)).is_err() {
-                        return;
-                    }
-                    ctx.request_repaint();
-                }
-                std::thread::sleep(Duration::from_millis(300));
-            }
-        });
+        if let Err(e) = listen(self.tx.clone(), self.ctx.clone()) {
+            store::log(&format!("could not listen for links: {e}"));
+        }
            let signa = Arc::new(crate::presence::Signals::default());
         let follower = signa.clone();
         std::thread::spawn(move || crate::presence::foll(&follower));

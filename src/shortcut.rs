@@ -70,6 +70,10 @@ pub fn keep2() -> Result<()> {
 
 #[cfg(any(not(windows), test))]
 fn exec_quo(bb: &str) -> String {
+    // bare xdg-open chokes on quotes
+    if bb.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+=:,".contains(&b)) {
+        return bb.to_owned();
+    }
     let mut innr = String::new();
     for c in bb.chars() {
         match c {
@@ -82,17 +86,29 @@ fn exec_quo(bb: &str) -> String {
 }
 
 #[cfg(not(windows))]
+pub fn apps() -> Result<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let data = data.or_else(|| Some(crate::store::home()?.join(".local/share")));
+    Ok(data.context(tr!("your home folder was not found"))?.join("applications"))
+}
+
+#[cfg(not(windows))]
+pub fn execln() -> Result<String> {
+    let ex = exec_quo(prog1()?.to_str().context(tr!("ivey's folder has an unusual name"))?);
+    Ok(match cust_home()? {
+        Some(d) => format!("env {} {ex}", exec_quo(&format!("IVEY_HOME={d}"))),
+        None => ex,
+    })
+}
+
+#[cfg(not(windows))]
 pub fn  mk4(places1: Place) -> Result<PathBuf> {
     use crate::store;
     use std::os::unix::fs::PermissionsExt;
 
     let kek = store::home().context(tr!("your home folder was not found"))?;
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| kek.join(".local/share"));
     let d =  match places1 {
-        Place::Menu => data.join("applications"),
+        Place::Menu => apps()?,
         Place::Desktop => std::process::Command::new("xdg-user-dir")
             .arg("DESKTOP")
             .output()
@@ -105,10 +121,7 @@ pub fn  mk4(places1: Place) -> Result<PathBuf> {
      std::fs::create_dir_all(store::dir())?;
     let icn = store::dir().join("icon.png");
     std::fs::write(&icn, include_bytes!("../assets/icon.png"))?;
-    let mut ex = exec_quo(prog1()?.to_str().context(tr!("ivey's folder has an unusual name"))?);
-    if let Some(d) =  cust_home()? {
-        ex = format!("env {} {ex}", exec_quo(&format!("IVEY_HOME={d}")));
-    }
+    let ex = execln()?;
     let icn = icn.display().to_string().replace('\\', "\\\\");
     let text_x = format!(
         "[Desktop Entry]\nType=Application\nName=Deadlock (modded)\nComment={}\nExec={ex} play\nIcon={icn}\nTerminal=false\nStartupNotify=false\nCategories=Game;\n",

@@ -1,8 +1,10 @@
+mod click;
 mod sort;
 use super::{Answer, App, Dialog, Msg, muted, ndsfallb, prim, theme};
 use crate::gamebanana::{self, Download, Item, Link};
 use crate::library::Source;
 use eframe::egui::{self, Align, Layout, RichText, Ui};
+pub use click::*;
 pub use sort::*;
 use std::collections::VecDeque;
 

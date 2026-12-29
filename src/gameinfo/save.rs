@@ -41,11 +41,20 @@ pub fn upd3(fp: &Path, edits: &Edits) -> Result<bool> {
 }
 
 pub fn repl(path: &Path, bts: &[u8], permissi: Option<fs::Permissions>) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".ivey-tmp");
+    name.push(format!(".ivey-tmp-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let tmp = path.with_file_name(name);
     let writ = || {
-        let mut file = fs::File::create(&tmp)?;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
         file.write_all(bts)?;
         file.sync_all()?;
         drop(file);

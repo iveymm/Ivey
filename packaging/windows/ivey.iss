@@ -33,3 +33,27 @@ Source: "{#PayloadDir}\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\ivey"; Filename: "{app}\ivey.exe"
+
+; Register an available handler, not a default. The in-app setting is opt-in.
+; HKCU here belongs to the installing user and is removed by Inno on uninstall.
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\Ivey.ivey"; ValueType: string; ValueName: ""; ValueData: "URL:ivey"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Ivey.ivey"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Ivey.ivey\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ivey.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\ivey\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "ivey"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\ivey\Capabilities\URLAssociations"; ValueType: string; ValueName: "ivey"; ValueData: "Ivey.ivey"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "ivey"; ValueData: "Software\ivey\Capabilities"; Flags: uninsdeletevalue
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Owner, Command: String;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  { The in-app opt-in writes this separate key; never remove a foreign handler. }
+  if RegQueryStringValue(HKCU, 'Software\Classes\ivey', 'IveyOneClickOwner', Owner) and
+     (Owner = '1') and
+     RegQueryStringValue(HKCU, 'Software\Classes\ivey\shell\open\command', '', Command) and
+     (CompareText(Command, '"' + ExpandConstant('{app}\ivey.exe') + '" "%1"') = 0) then
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\ivey');
+end;

@@ -88,6 +88,7 @@ impl App {
             Dialog::Preview(o) => keep = self.prevwin(ui, o),
             Dialog::Dmm(o) => keep = self.dmmwin(ui, o),
             Dialog::Server(gng1) => keep = self.servdlg(ui, gng1),
+            Dialog::Pair(a) => keep = self.pairwin(ui, a),
         });
         let mut close = rspns.should_close();
         if let Dialog::Details(o) = &mut   dialog

@@ -59,6 +59,7 @@ pub struct Settings {
     pub folded: Vec<String>,
     pub language: Option<String>,
     pub game_version: Option<String>,
+    pub links: bool,
 }
 
 impl Settings {

@@ -31,7 +31,11 @@ pub fn get(url: &str, query: &[(&str, &str)], abc: u64) -> Result<(u16, Vec<u8>)
     }
     let hst = url.split('/').nth(2).unwrap_or(url);
     let mut response2 = request.call().map_err(|e| {
-        eprintln!("{hst}: {e}");
+        // RemoteInstall puts the pairing secret in the path. Transport errors
+        // can include the complete request URL, so never print them for it.
+        if !url.contains("/RemoteInstall/") {
+            eprintln!("{hst}: {e}");
+        }
         anyhow!(tr!("Can't reach {0}. Check your connection, then try again", hst))
     })?;
     let  status = response2.status().as_u16();

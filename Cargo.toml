@@ -1,6 +1,6 @@
 [package]
 name = "ivey"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.95"
 description = "A small, native mod manager and launcher for Deadlock"
@@ -14,7 +14,7 @@ base64 = "0.23"
 bcdec_rs = "0.2"
 bzip2 = "0.6"
 crc32fast = "1.5"
-eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "clipboard", "accesskit"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "clipboard", "accesskit", "links"] }
 glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 lz4_flex = { version = "1", default-features = false, features = ["std"] }

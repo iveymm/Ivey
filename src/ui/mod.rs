@@ -5,6 +5,7 @@ mod browse;
 mod crosshair;
 mod dmm;
 mod font;
+mod gb;
 mod health;
 mod images;
 mod ivy;
@@ -79,6 +80,7 @@ pub struct App {
     crosshair: crosshair::State,
     servers: servers::State,
     prefs: settings::State,
+    gb: gb::State,
 }
 
 fn ans1<T>(r: Result<T>) -> Answer<T> {

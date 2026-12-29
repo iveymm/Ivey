@@ -2,7 +2,8 @@
 Type=Application
 Name=ivey
 Comment=Deadlock mod manager and launcher
-Exec=ivey
+Exec=ivey %u
+MimeType=x-scheme-handler/ivey;
 Icon=io.github.iveymm.ivey
 Terminal=false
 Categories=Game;
