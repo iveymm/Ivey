@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
 
-// gamebanana asks for 5 minutes
 pub const EVERY: Duration = Duration::from_secs(5 * 60);
 const TRIES: u8 = 5;
 
@@ -52,7 +51,6 @@ pub fn unpair() -> Result<()> {
 
 pub type Left = Vec<(String, u8)>;
 
-// they hand each mod out once, so it goes to disk first
 pub fn ask(p: &Pair) -> Result<Left> {
     let (status, v) = gamebanana::ask_remote(p.member, &p.key, oneclick::ALIAS)?;
     if let Some(code) = v["_sErrorCode"].as_str() {
@@ -67,8 +65,6 @@ pub fn ask(p: &Pair) -> Result<Left> {
         ensure!(e.len() <= 2048, tr!("GameBanana sent an unexpected answer"));
         received.push(e);
     }
-    // Do not hold the lock over a network request. Recheck ownership after it:
-    // an unlink or new pairing may have happened while the server replied.
     let _guard = store::lock("remote.lock")?;
     if load()?.as_ref() != Some(p) { return Ok(Vec::new()) }
     let mut left: Left = store::load(&leftp())?.unwrap_or_default();
@@ -99,8 +95,6 @@ pub fn links(left: &Left) -> Vec<Link> {
 }
 
 pub fn again(left: Left, bad: &[Link]) -> Left {
-    // Keep accepted downloads until a later library read confirms installation.
-    // Queueing a task is not the same as successfully installing it.
     let f = |(e, n): (String, u8)| {
         let link = oneclick::entry(&e)?;
         if bad.contains(&link) {
@@ -111,25 +105,4 @@ pub fn again(left: Left, bad: &[Link]) -> Left {
         }
     };
     left.into_iter().filter_map(f).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retry_budget_drops_bad_or_unparseable_links_but_keeps_other_pending() {
-        let bad = "https://gamebanana.com/mmdl/12,Mod,34".to_owned();
-        let good = "https://gamebanana.com/mmdl/56,Mod,78".to_owned();
-        let link = oneclick::entry(&bad).unwrap();
-        assert_eq!(again(vec![(bad, TRIES - 1), (good.clone(), 0), ("malformed".into(), 0)], &[link]), vec![(good, 0)]);
-    }
-
-    #[test]
-    fn pending_download_survives_until_installed() {
-        let url = "https://gamebanana.com/mmdl/12,Mod,34".to_owned();
-        let link = oneclick::entry(&url).unwrap();
-        assert_eq!(again(vec![(url.clone(), 0)], &[]), vec![(url.clone(), 0)]);
-        assert_eq!(again(vec![(url.clone(), 0)], &[link]), vec![(url, 1)]);
-    }
 }

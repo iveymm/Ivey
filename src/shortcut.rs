@@ -70,7 +70,6 @@ pub fn keep2() -> Result<()> {
 
 #[cfg(any(not(windows), test))]
 fn exec_quo(bb: &str) -> String {
-    // bare xdg-open chokes on quotes
     if bb.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+=:,".contains(&b)) {
         return bb.to_owned();
     }

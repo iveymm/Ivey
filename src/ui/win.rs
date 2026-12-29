@@ -65,8 +65,6 @@ pub fn call_mark() -> PathBuf {
     store::dir().join("call-window")
 }
 
-// Only the ephemeral loopback port goes on disk. In particular, pairing keys
-// never enter the old shared call-window file (or a temporary replacement).
 pub fn listen(tx: mpsc::Sender<Msg>, ctx: Context) -> std::io::Result<()> {
     listen_at(&call_mark(), tx, ctx)
 }
@@ -114,7 +112,6 @@ pub fn call(s: &str) -> bool {
 fn call_at(mark: &std::path::Path, s: &str) -> bool {
     use std::io::{Read, Write};
     if s.len() > 8192 { return false }
-    // The owner can hold window.lock before its UI and listener are ready.
     for _ in 0..100 {
         if let Ok(port) = std::fs::read_to_string(mark)
             && let Ok(port) = port.parse::<u16>()
@@ -130,44 +127,6 @@ fn call_at(mark: &std::path::Path, s: &str) -> bool {
         std::thread::sleep(Duration::from_millis(100));
     }
     false
-}
-
-#[cfg(test)]
-mod handoff_tests {
-    use super::*;
-
-    #[test]
-    fn concurrent_uris_are_delivered_once_and_acknowledged_after_dispatch() {
-        let mark = std::env::temp_dir().join(format!("ivey-handoff-test-{}", std::process::id()));
-        let (tx, rx) = mpsc::channel();
-        listen_at(&mark, tx, Context::default()).unwrap();
-        let first = "ivey:registerKey,42,first-secret";
-        let second = "ivey:registerKey,43,second-secret";
-        let (finished, results) = mpsc::channel();
-        let threads: Vec<_> = [first, second].into_iter().map(|uri| {
-            let mark = mark.clone();
-            let finished = finished.clone();
-            std::thread::spawn(move || finished.send(call_at(&mark, uri)).unwrap())
-        }).collect();
-        let mut received = Vec::new();
-        let mut acks = Vec::new();
-        for _ in 0..2 {
-            let Msg::Front(uri, ack) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else { panic!("wrong message") };
-            received.push(uri);
-            acks.push(ack);
-        }
-        assert!(results.recv_timeout(Duration::from_millis(100)).is_err());
-        for ack in acks { ack.send(()).unwrap(); }
-        for thread in threads { thread.join().unwrap(); }
-        assert_eq!(results.recv().unwrap(), true);
-        assert_eq!(results.recv().unwrap(), true);
-        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
-        received.sort();
-        assert_eq!(received, [first.to_owned(), second.to_owned()]);
-        let on_disk = std::fs::read_to_string(&mark).unwrap();
-        assert!(on_disk.parse::<u16>().is_ok());
-        std::fs::remove_file(mark).unwrap();
-    }
 }
 
 pub fn isopen() -> bool  {

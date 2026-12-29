@@ -59,7 +59,6 @@ fn madeby(ui: &mut Ui) {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, "made with ivy by Ivey developers"));
     let lit = resp.hovered() || resp.has_focus();
     let at = r.left_center() - vec2(0.0, g.size().y / 2.0);
-    // 9 is where "by" starts, the gap is before it
     let x = at.x + g.pos_from_cursor(CCursor::new(9)).left() - 15.0;
     ui.painter().galley(at, g, if lit { theme::TEXT } else { theme::MUTED });
     super::ivy::leaf(ui.painter(), egui::pos2(x, r.center().y + 7.0), 14.0, 0.0, theme::ACCENT, theme::LEAF_DARK);

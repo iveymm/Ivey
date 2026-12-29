@@ -28,7 +28,6 @@
         <File Id="FontLicenseFile" Name="OFL.txt" Source="$(var.PayloadDir)\OFL.txt" KeyPath="yes" />
       </Component>
       <Component Id="UrlHandlerCandidate" Guid="2A0BC955-4DBE-49D7-92F9-719EB1E1BC7C" Win64="yes">
-        <!-- An available handler only: do not claim HKCR\ivey or a user default. -->
         <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey" Type="string" Value="URL:ivey" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey" Name="URL Protocol" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Classes\Ivey.ivey\shell\open\command" Type="string" Value="&quot;[#IveyExe]&quot; &quot;%1&quot;" />

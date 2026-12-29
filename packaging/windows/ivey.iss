@@ -34,8 +34,6 @@ Source: "{#PayloadDir}\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\ivey"; Filename: "{app}\ivey.exe"
 
-; Register an available handler, not a default. The in-app setting is opt-in.
-; HKCU here belongs to the installing user and is removed by Inno on uninstall.
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\Ivey.ivey"; ValueType: string; ValueName: ""; ValueData: "URL:ivey"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Ivey.ivey"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""

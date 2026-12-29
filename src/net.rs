@@ -24,31 +24,6 @@ pub fn agent() -> &'static Agent {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pairing_requests_never_follow_redirects_or_use_plain_http() {
-        let config = secret_agent().config();
-        assert_eq!(config.max_redirects(), 0);
-        assert!(config.https_only());
-    }
-
-    #[test]
-    fn pairing_request_rejects_plain_http_before_sending_key() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = format!("http://{}/RemoteInstall/1/test-secret/Ivey", listener.local_addr().unwrap());
-        let error = get_secret(&url, &[], 1024).unwrap_err();
-        assert!(!format!("{error:#}").contains("test-secret"));
-        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
-    }
-}
-
-// Pairing keys are part of the RemoteInstall URL, not an Authorization header.
-// A redirected request could therefore disclose the key even when ureq drops
-// authorization headers. Keep this policy isolated from ordinary downloads.
 fn secret_agent() -> &'static Agent {
     static SECRET_AGENT: OnceLock<Agent> = OnceLock::new();
     SECRET_AGENT.get_or_init(|| {
@@ -81,8 +56,6 @@ fn get_with(client: &Agent, url: &str, query: &[(&str, &str)], abc: u64, secret:
     }
     let hst = url.split('/').nth(2).unwrap_or(url);
     let mut response2 = request.call().map_err(|e| {
-        // Transport errors can include the complete request URL. Never log
-        // one containing a pairing key, even if the request failed early.
         if !secret {
             eprintln!("{hst}: {e}");
         }

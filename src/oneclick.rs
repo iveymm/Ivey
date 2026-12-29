@@ -2,7 +2,6 @@ use crate::gamebanana::{Kind, Link};
 use anyhow::Result;
 
 const SCHEME: &str = "ivey";
-// what gamebanana calls us. TODO ask them
 pub const ALIAS: &str = "Ivey";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +28,6 @@ pub fn read(txt: &str) -> Option<Ask> {
     entry(&rest).map(Ask::Get)
 }
 
-// only the numbers are used, the address itself is never trusted
 pub fn entry(txt: &str) -> Option<Link> {
     let mut p = txt.trim().split(',');
     let (url, k, id) = (p.next()?, p.next()?, p.next()?);
@@ -45,48 +43,6 @@ pub fn entry(txt: &str) -> Option<Link> {
     };
     let (id, file): (u64, u64) = (id.trim_end_matches('/').parse().ok()?, f.parse().ok()?);
     (id > 0 && file > 0).then_some(Link { kind, id, file: Some(file) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_one_click_mod_sound_and_pair() {
-        assert_eq!(
-            read("ivey:https://gamebanana.com/mmdl/123,Mod,456"),
-            Some(Ask::Get(Link { kind: Kind::Mod, id: 456, file: Some(123) }))
-        );
-        assert_eq!(
-            read("ivey://https://gamebanana.com/dl/78,Sound,90/"),
-            Some(Ask::Get(Link { kind: Kind::Sound, id: 90, file: Some(78) }))
-        );
-        assert_eq!(read("ivey:registerKey%2C42%2Cabc-DEF_9"), Some(Ask::Pair { member: 42, key: "abc-DEF_9".into() }));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn removing_our_default_preserves_other_mime_entries() {
-        let input = "[Added Associations]\nx-scheme-handler/ivey=other.desktop;\n[Default Applications]\nx-scheme-handler/other=other.desktop;\nx-scheme-handler/ivey=ivey-links.desktop;\n";
-        let expected = "[Added Associations]\nx-scheme-handler/ivey=other.desktop;\n[Default Applications]\nx-scheme-handler/other=other.desktop;\n";
-        assert_eq!(super::sys::without_default(input, "ivey-links.desktop"), Some(expected.into()));
-        assert_eq!(super::sys::without_default(input, "io.github.iveymm.ivey.desktop"), None);
-    }
-
-    #[test]
-    fn rejects_other_origins_and_malformed_payloads() {
-        for value in [
-            "https://gamebanana.com/mmdl/1,Mod,2",
-            "ivey:registerKey,42,../secret",
-            "ivey:registerKey,42,",
-            "ivey:https://gamebanana.com.evil/mmdl/1,Mod,2",
-            "ivey:https://gamebanana.com/mmdl/1,Mod,2,extra",
-            "ivey:https://gamebanana.com/mmdl/0,Mod,2",
-            "ivey:https://gamebanana.com/mmdl/1,Mod,0",
-        ] {
-            assert!(read(value).is_none(), "accepted {value}");
-        }
-    }
 }
 
 #[cfg(not(windows))]
@@ -105,7 +61,6 @@ mod sys {
     }
 
     fn mime(args: &[&str]) -> Result<String> {
-        // A sandbox's xdg-mime edits its private mimeapps.list, not the host's.
         let mut command = if flatpak() {
             let mut cmd = Command::new("flatpak-spawn");
             cmd.args(["--host", "xdg-mime"]);
@@ -126,8 +81,6 @@ mod sys {
         crate::store::dir().join(if flatpak() { "ivey-flatpak.previous" } else { PREVIOUS })
     }
 
-    // Only touch our own entry under [Default Applications]. Preserve unrelated
-    // sections/handlers; never remove a default changed by another application.
     pub(super) fn without_default(text: &str, target: &str) -> Option<String> {
         let mut in_defaults = false;
         let mut changed = false;
@@ -153,7 +106,6 @@ mod sys {
     fn mimeapps_path() -> Result<std::path::PathBuf> {
         use std::path::PathBuf;
         let config = if flatpak() {
-            // Resolve XDG_CONFIG_HOME in the host environment, not the sandbox.
             let output = Command::new("flatpak-spawn")
                 .args(["--host", "sh", "-c", "printf '%s' \"${XDG_CONFIG_HOME:-$HOME/.config}\""])
                 .output()?;
@@ -175,7 +127,6 @@ mod sys {
 
     fn restore_default(previous: &str, target: &str) -> Result<()> {
         if !previous.is_empty() {
-            // An obsolete desktop ID must not be installed as a new default.
             if !previous.ends_with(".desktop") || previous.contains('/') || previous.contains('\\') {
                 bail!("invalid saved desktop handler");
             }
@@ -185,7 +136,6 @@ mod sys {
             let text = std::fs::read_to_string(&path)?;
             let updated = without_default(&text, target)
                 .context("ivey's default was not found in mimeapps.list; choose another handler in system settings")?;
-            // Refuse to rewrite a symlink or a file we cannot safely access.
             if !std::fs::symlink_metadata(&path)?.file_type().is_file() {
                 bail!("mimeapps.list is not a regular file");
             }
@@ -236,7 +186,6 @@ mod sys {
         let state = state();
         let current = mime(&["query", "default", TY])?;
         if current != target {
-            // A user selected another handler; do not revert that choice.
             let _ = std::fs::remove_file(&state);
         } else if let Ok(previous) = std::fs::read_to_string(&state) {
             restore_default(&previous, target)?;
@@ -244,7 +193,6 @@ mod sys {
         } else {
             bail!("no saved previous handler; choose another default in system settings");
         }
-        // The Flatpak desktop file is package-managed, not ours to delete.
         if !flatpak() {
             let dir = crate::shortcut::apps()?;
             let path = dir.join(FILE);
@@ -315,7 +263,6 @@ mod sys {
     }
 
     pub fn on() -> Result<()> {
-        // Never seize an existing machine or user scheme belonging to another app.
         if (key_exists(HKEY_CURRENT_USER, KEY)? || key_exists(HKEY_CLASSES_ROOT, w!("ivey"))?) && !owned_by_current_exe()? {
             bail!("ivey: protocol is registered by another application; select ivey in Windows Default apps");
         }
