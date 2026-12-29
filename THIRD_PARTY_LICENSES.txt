@@ -1,5 +1,7 @@
 Third-party attribution and licenses
 
+Parts of ivey are based on Deadlock Mod Manager (https://github.com/deadlock-mod-manager/deadlock-mod-manager) and Deadlock Rich Presence by Jelloge (https://github.com/Jelloge/Deadlock-Rich-Presence), both licensed under GPL-3.0. Modified for ivey, December 2026.
+
 ValveResourceFormat
 
 The 3D preview (`src/model`) was written with ValveResourceFormat
