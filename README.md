@@ -34,7 +34,7 @@ ivey is licensed under the GNU General Public License, version 3 or later
 (GPL-3.0-or-later). See [LICENSE](LICENSE). The source code is available in
 this repository. Third-party attribution and font license information are in
 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) and
-[assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+[assets/fonts/OFL.txt](assets/fonts/OFL.txt). Ivey also uses the Deadlock Mod Manager API for optimizations, part of the server list and crosshairs. Please keep this in mind.
 
 ## AI usage disclosure
 
