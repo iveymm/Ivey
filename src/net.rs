@@ -49,10 +49,19 @@ pub fn get_secret(url: &str, query: &[(&str, &str)], abc: u64) -> Result<(u16, V
     get_with(secret_agent(), url, query, abc, true)
 }
 
+fn dmm_api(url: &str) -> bool {
+    let Some(path) = url.strip_prefix("https://api.deadlockmods.app/api/v2/") else { return false };
+    let path = path.split('?').next().unwrap_or(path);
+    matches!(path, "crosshairs" | "perf-catalog" | "servers" | "profiles") || path.starts_with("profiles/")
+}
+
 fn get_with(client: &Agent, url: &str, query: &[(&str, &str)], abc: u64, secret: bool) -> Result<(u16, Vec<u8>)> {
     let mut request = client.get(url).config().timeout_global(Some(Duration::from_secs(60))).build();
     for (key, val) in query {
         request = request.query(key, val);
+    }
+    if dmm_api(url) {
+        request = request.header("User-Agent", "iveymm");
     }
     let hst = url.split('/').nth(2).unwrap_or(url);
     let mut response2 = request.call().map_err(|e| {
