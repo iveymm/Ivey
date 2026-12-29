@@ -1,5 +1,5 @@
 use super::*;
-use crate::remote;
+use crate::{oneclick, remote};
 
 #[derive(Default)]
 pub struct Clicked {
