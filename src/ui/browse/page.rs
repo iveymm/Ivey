@@ -202,9 +202,8 @@ impl App {
         ui.vertical(|ui| {
             ui.set_width(abc);
             ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-            let thing = item.mature && !self.settings.show_mature;
             if cur_pict {
-                self.pic3(ui, item.thumb.as_deref(), thing, false, picture);
+                self.pic3(ui, item.thumb.as_deref(), item.mature, &Self::mature_key(item.kind, item.id), false, picture);
             }
             // idk
             let bb = card.hovered() || card.has_focus();

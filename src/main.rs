@@ -28,6 +28,7 @@ mod shortcut;
 mod steam;
 mod store;
 mod tray;
+mod update;
 mod ui;
 mod vpk;
 

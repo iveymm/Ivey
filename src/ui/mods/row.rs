@@ -17,10 +17,10 @@ impl App {
         let row_x = egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 8)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(img1.y);
-                let hidden = m.mature && !self.settings.show_mature;
+                let key = m.source.as_ref().map_or_else(|| m.id.clone(), |s| Self::mature_key(s.kind, s.id));
                 match m.audio.as_deref().filter(|_| m.thumb.is_none()) {
                     Some(audio_x) => self.smpl(ui, audio_x, &m.name, img1),
-                    None => self.pic3(ui, m.thumb.as_deref(), hidden, !m.enabled, img1),
+                    None => self.pic3(ui, m.thumb.as_deref(), m.mature, &key, !m.enabled, img1),
                 }
                 ui.add_space(4.0);
                   ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -246,7 +246,7 @@ impl App {
     pub fn port2(&mut self, ui: &mut Ui, bb: &Hero, size: f32) {
         let (my_rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
         ui.painter().rect_filled(my_rect, 4, theme::PANEL);
-        if let super::super::images::State::Ready(text)   = self.images.get(&bb.port2()) {
+        if let super::super::images::State::Ready(text, _) = self.images.get(&bb.port2(), false) {
             egui::Image::new((text.id(), my_rect.size())).corner_radius(4).paint_at(ui, my_rect);
         }
     }

@@ -31,7 +31,7 @@ use crate::steam::{self, Game};
 use crate::store::{self, Settings};
 use crate::{gamebanana, ingest, launch, net};
 use anyhow::Result;
-use eframe::egui::{self, Align, Color32, ColorImage, Context, Layout, RichText, Sense, Stroke, Ui, vec2};
+use eframe::egui::{self, Align, Color32, Context, Layout, RichText, Sense, Stroke, Ui, vec2};
 pub use font::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -56,6 +56,7 @@ pub struct App {
     game: Answer<Game>,
     view: View,
     images: images::Images,
+    mature_toggled: HashSet<String>,
     running: bool,
     starting: bool,
     asked: Option<Instant>,
@@ -80,6 +81,7 @@ pub struct App {
     crosshair: crosshair::State,
     servers: servers::State,
     prefs: settings::State,
+    updater: settings::Updater,
     gb: gb::State,
 }
 

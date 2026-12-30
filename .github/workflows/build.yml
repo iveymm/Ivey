@@ -111,26 +111,40 @@ jobs:
             if (Test-Path $log) { Get-Content $log -Tail 100 }
             throw
           }
-          $process = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "EXE install exit: $($process.ExitCode)" }
           $appdir = Join-Path $env:LOCALAPPDATA 'Programs\ivey'
-          if (!(Test-Path (Join-Path $appdir 'ivey.exe'))) { throw 'EXE did not install ivey.exe' }
-          @('LICENSE', 'THIRD_PARTY_LICENSES.txt', 'OFL.txt') | ForEach-Object {
-            if (!(Test-Path (Join-Path $appdir $_))) { throw "EXE missing $_" }
-          }
-          @('NOTICE.md', 'README.md') | ForEach-Object {
-            if (Test-Path (Join-Path $appdir $_)) { throw "EXE contains $_" }
-          }
+          $desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'ivey.lnk'
+          $menuShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ivey.lnk'
           $uninstall = Join-Path $appdir 'unins000.exe'
-          $process = Start-Process $uninstall -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "EXE uninstall exit: $($process.ExitCode)" }
-          if (Test-Path (Join-Path $appdir 'ivey.exe')) { throw 'EXE uninstall left ivey.exe' }
+          foreach ($task in @('!desktopicon', 'desktopicon')) {
+            $process = Start-Process $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/TASKS=$task") -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "EXE install ($task) exit: $($process.ExitCode)" }
+            $installedExe = Join-Path $appdir 'ivey.exe'
+            if (!(Test-Path $installedExe)) { throw 'EXE did not install ivey.exe' }
+            if (!(Test-Path $menuShortcut)) { throw "EXE did not create $menuShortcut" }
+            @('LICENSE', 'THIRD_PARTY_LICENSES.txt', 'OFL.txt') | ForEach-Object {
+              if (!(Test-Path (Join-Path $appdir $_))) { throw "EXE missing $_" }
+            }
+            @('NOTICE.md', 'README.md') | ForEach-Object {
+              if (Test-Path (Join-Path $appdir $_)) { throw "EXE contains $_" }
+            }
+            if ($task -eq 'desktopicon') {
+              if (!(Test-Path $desktopShortcut)) { throw "EXE did not create $desktopShortcut" }
+              $target = (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut).TargetPath
+              if ($target -ne $installedExe) { throw "Desktop shortcut target $target is not $installedExe" }
+            } elseif (Test-Path $desktopShortcut) {
+              throw "EXE created unselected desktop shortcut: $desktopShortcut"
+            }
+            if (!(Test-Path $uninstall)) { throw "EXE uninstaller missing: $uninstall" }
+            $process = Start-Process $uninstall -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "EXE uninstall ($task) exit: $($process.ExitCode)" }
+            if (Test-Path $installedExe) { throw 'EXE uninstall left ivey.exe' }
+            if (Test-Path $desktopShortcut) { throw "EXE uninstall left $desktopShortcut" }
+            if (Test-Path $menuShortcut) { throw "EXE uninstall left $menuShortcut" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installers
-          path: |
-            ${{ runner.temp }}/ivey-installers/ivey-windows-x64.msi
-            ${{ runner.temp }}/ivey-installers/ivey-windows-x64-setup.exe
+          path: ${{ runner.temp }}/ivey-installers/ivey-windows-x64-setup.exe
           if-no-files-found: error
 
   linux:
@@ -164,7 +178,7 @@ jobs:
           windows = pathlib.Path('release/windows')
           linux = pathlib.Path('release/linux')
           expected = {
-              windows: {'.msi': 'ivey-windows-x64.msi', '.exe': 'ivey-windows-x64-setup.exe'},
+              windows: {'.exe': 'ivey-windows-x64-setup.exe'},
               linux: {'.deb': None, '.rpm': None, '.flatpak': None},
           }
           dest = pathlib.Path('release/assets')

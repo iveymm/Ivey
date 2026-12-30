@@ -1,72 +1,51 @@
-use serde::Deserialize;
+use fluent::{FluentArgs, FluentResource, concurrent::FluentBundle};
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use unic_langid::LanguageIdentifier;
+
+mod keys {
+    include!("lang_keys.rs");
+}
 
 pub struct Language {
     pub code: &'static str,
     pub name: &'static str,
-    form: fn(u64) -> usize,
     pub thousands: &'static str,
     pub decimal: &'static str,
+    locale: &'static str,
     texts: &'static str,
 }
 
 const NBSP: &str = "\u{a0}";
-
 pub const ALL: [Language; 10] = [
-    lang3("en", "English", grmnc, ",", ".", "{}"),
-    lang3("de", "Deutsch", grmnc, ".", ",", include_str!("../assets/lang/de.json")),
-    lang3("es", "Español", grmnc,   ".", ",", include_str!("../assets/lang/es.json")),
-    lang3("fr", "Français", rmnc, NBSP, ",", include_str!("../assets/lang/fr.json")),
-    lang3("pl", "Polski", poli, NBSP, ",", include_str!("../assets/lang/pl.json")),
-    lang3("pt", "Português (Brasil)",  rmnc, ".", ",", include_str!("../assets/lang/pt.json")),
-    lang3("tr", "Türkçe", |_| 0, ".", ",", include_str!("../assets/lang/tr.json")),
-    lang3("uk",   "Українська", eastslvc, NBSP, ",",   include_str!("../assets/lang/uk.json")),
-    lang3("ru", "Русский", eastslvc, NBSP, ",", include_str!("../assets/lang/ru.json")),
-    lang3("zh", "简体中文", |_| 0, ",", ".", include_str!("../assets/lang/zh.json")),
+    lang3("en", "English", ",", ".", "en", include_str!("../assets/lang/en.ftl")),
+    lang3("de", "Deutsch", ".", ",", "de", include_str!("../assets/lang/de.ftl")),
+    lang3("es", "Español", ".", ",", "es", include_str!("../assets/lang/es.ftl")),
+    lang3("fr", "Français", NBSP, ",", "fr", include_str!("../assets/lang/fr.ftl")),
+    lang3("pl", "Polski", NBSP, ",", "pl", include_str!("../assets/lang/pl.ftl")),
+    lang3("pt", "Português (Brasil)", ".", ",", "pt-BR", include_str!("../assets/lang/pt.ftl")),
+    lang3("tr", "Türkçe", ".", ",", "tr", include_str!("../assets/lang/tr.ftl")),
+    lang3("uk", "Українська", NBSP, ",", "uk", include_str!("../assets/lang/uk.ftl")),
+    lang3("ru", "Русский", NBSP, ",", "ru", include_str!("../assets/lang/ru.ftl")),
+    lang3("zh", "简体中文", ",", ".", "zh", include_str!("../assets/lang/zh.ftl")),
 ];
 
 const fn lang3(
     code: &'static str,
     name: &'static str,
-    aa: fn(u64) -> usize,
-    thousands:  &'static str,
-    decimal2: &'static str,
-    text: &'static str,
+    thousands: &'static str,
+    decimal: &'static str,
+    locale: &'static str,
+    texts: &'static str,
 ) -> Language {
-    Language { code, name, form: aa, thousands, decimal: decimal2, texts: text }
-}
-
-fn grmnc(n: u64) -> usize {
-    usize::from(n != 1)
-}
-fn rmnc(n: u64) -> usize {
-    usize::from(n > 1)
-}
-fn eastslvc(n: u64) -> usize {
-    match (n % 10, n % 100) {
-        (1, rst) if rst != 11 => 0,
-        (2..=4, rst) if !(12..=14).contains(&rst) => 1,
-        _ => 2,
-    }
-
-
-}
-fn poli(n: u64) -> usize {
-    if n == 1 { 0 } else { eastslvc(n).max(1) + usize::from(n % 10 == 1 && n % 100 != 11) }
-
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Text {
-    One(String),
-    Forms(Vec<String>),
+    Language { code, name, thousands, decimal, locale, texts }
 }
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
+static PLAIN: [OnceLock<HashMap<&'static str, String>>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
 
 fn index() -> usize {
     CURRENT.load(Ordering::Relaxed)
@@ -85,46 +64,95 @@ pub fn set(code1: Option<&str>) {
     CURRENT.store(res, Ordering::Relaxed);
 }
 
-fn texts() -> &'static HashMap<String,   Text> {
-    static TEXTS: [OnceLock<HashMap<String, Text>>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
-    let i = index();
-    TEXTS[i].get_or_init(|| serde_json::from_str(ALL[i].texts).unwrap_or_default())
+fn bundle(i: usize) -> &'static FluentBundle<FluentResource> {
+    BUNDLES[i].get_or_init(|| {
+        let language = &ALL[i];
+        let locale: LanguageIdentifier = language.locale.parse().expect("invalid locale identifier");
+        let resource = FluentResource::try_new(language.texts.to_owned())
+            .unwrap_or_else(|(_, errors)| panic!("invalid {} Fluent catalog: {errors:?}", language.code));
+        let mut bundle = FluentBundle::new_concurrent(vec![locale]);
+        bundle.set_use_isolating(false);
+        bundle.add_resource(resource).unwrap_or_else(|errors| panic!("duplicate {} Fluent messages: {errors:?}", language.code));
+        bundle
+    })
 }
 
-// todo
+fn id(key: &str) -> String {
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in key.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    format!("msg-{hash:016x}")
+}
+
+fn render(i: usize, key: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    let b = bundle(i);
+    let msg = b.get_message(&id(key))?;
+    let pattern = msg.value()?;
+    let mut errors = Vec::new();
+    let text = b.format_pattern(pattern, args, &mut errors).into_owned();
+    if errors.is_empty() {
+        Some(text)
+    } else {
+        eprintln!("invalid {} Fluent message {key:?}: {errors:?}", ALL[i].code);
+        None
+    }
+}
+
+fn translated(i: usize, key: &str, args: Option<&FluentArgs<'_>>) -> String {
+    render(i, key, args).or_else(|| if i == 0 { None } else { render(0, key, args) }).unwrap_or_else(|| key.to_owned())
+}
+
 pub fn txt1(x1: &'static str) -> &'static str {
-    match texts().get(x1) {
-        Some(Text::One(text)) => text,
-        _ => x1,
-    }
+    let i = index();
+    PLAIN[i]
+        .get_or_init(|| keys::PLAIN_KEYS.iter().map(|&key| (key, translated(i, key, None))).collect())
+        .get(x1)
+        .map_or(x1, String::as_str)
 }
 
-pub fn num4(n: u64, the_one: &'static str, many: &'static str) -> &'static str {
-    match texts().get(many) {
-        Some(Text::Forms(f)) => f.get((cur3().form)(n)).map_or(many, String::as_str),
-        _ if n == 1 => the_one,
-        _ => many,
-    }
-}
-
-pub fn fill(t: &str, vs: &[&dyn Display]) -> String {
-    let mut r = String::new();
-    let mut rest = t;
+fn legacy_fill(key: &str, vs: &[&dyn Display]) -> String {
+    let mut result = String::new();
+    let mut rest = key;
     while let Some((before, after)) = rest.split_once('{') {
-        r.push_str(before);
+        result.push_str(before);
         match after.split_once('}').and_then(|(i, after)| Some((vs.get(i.parse::<usize>().ok()?)?, after))) {
-            Some((a_value, after)) => {
-                r.push_str(&a_value.to_string());
+            Some((value, after)) => {
+                result.push_str(&value.to_string());
                 rest = after;
             }
             None => {
-                r.push('{');
+                result.push('{');
                 rest = after;
             }
-
         }
     }
-    r + rest
+    result + rest
+}
+
+pub fn fill(key: &str, vs: &[&dyn Display]) -> String {
+    let mut args = FluentArgs::new();
+    for (i, value) in vs.iter().enumerate() {
+        args.set(format!("arg{i}"), value.to_string());
+    }
+    let i = index();
+    render(i, key, Some(&args))
+        .or_else(|| if i == 0 { None } else { render(0, key, Some(&args)) })
+        .unwrap_or_else(|| legacy_fill(key, vs))
+}
+
+pub fn plural(n: u64, one: &str, many: &str, vs: &[&dyn Display]) -> String {
+    let mut args = FluentArgs::new();
+    args.set("count", n);
+    args.set("arg0", n.to_string());
+    for (i, value) in vs.iter().enumerate() {
+        args.set(format!("arg{}", i + 1), value.to_string());
+    }
+    let i = index();
+    render(i, many, Some(&args)).or_else(|| if i == 0 { None } else { render(0, many, Some(&args)) }).unwrap_or_else(|| {
+        let values: Vec<&dyn Display> = std::iter::once(&n as &dyn Display).chain(vs.iter().copied()).collect();
+        legacy_fill(if n == 1 { one } else { many }, &values)
+    })
 }
 
 macro_rules! tr {
@@ -132,13 +160,13 @@ macro_rules! tr {
         $crate::lang::txt1($text)
     };
     ($text:literal, $($value:expr),+ $(,)?) => {
-        $crate::lang::fill($crate::lang::txt1($text), &[$(&$value),+])
+        $crate::lang::fill($text, &[$(&$value),+])
     };
 }
 
 macro_rules! trn {
-    ($n:expr, $one:literal,   $many:literal $(, $value:expr)* $(,)?) => {{
+    ($n:expr, $one:literal, $many:literal $(, $value:expr)* $(,)?) => {{
         let n = $n as u64;
-        $crate::lang::fill($crate::lang::num4(n, $one,  $many), &[&n $(, &$value)*])
+        $crate::lang::plural(n, $one, $many, &[$(&$value),*])
     }};
 }

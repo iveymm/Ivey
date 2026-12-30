@@ -113,22 +113,51 @@ impl App {
         self.pviewaskd();
     }
 
-     pub fn pic3(&mut self, ui: &mut Ui, url: Option<&str>, hddn: bool, the_dim: bool, size1: egui::Vec2) {
-        let (rc, _) = ui.allocate_exact_size(size1, Sense::hover());
+    // https://www.youtube.com/watch?v=taQ4JKe0LaI
+    pub fn mature_key(kind: Kind, id: u64) -> String {
+        format!("{kind:?}:{id}")
+    }
+
+    pub fn mature_hidden(&self, mature: bool, key: &str) -> bool {
+        mature && (!self.settings.show_mature ^ self.mature_toggled.contains(key))
+    }
+
+    pub fn toggle_mature(&mut self, key: &str) {
+        if !self.mature_toggled.insert(key.to_owned()) {
+            self.mature_toggled.remove(key);
+        }
+    }
+
+    pub fn pic3(&mut self, ui: &mut Ui, url: Option<&str>, mature: bool, key: &str, the_dim: bool, size1: egui::Vec2) {
+        let (rc, response) = ui.allocate_exact_size(size1, Sense::hover());
+        if mature && response.contains_pointer() && ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Secondary)) {
+            self.toggle_mature(key);
+        }
+        let hddn = self.mature_hidden(mature, key);
         ui.painter().rect_filled(rc, 4, theme::PANEL);
-        if hddn && url.is_some() {
-            let txt = if size1.x > 150.0 { tr!("Mature preview hidden") } else { "18+" };
-                let fo = egui::FontId::proportional(13.0);
-            ui.painter().text(rc.center(), egui::Align2::CENTER_CENTER, txt, fo, theme::MUTED);
-        } else if let Some(images::State::Ready(texture)) = url.map(|url| self.images.get(url)) {
-            let im = texture.resolution_vec2();
-            let sc = (rc.width() / im.x).max(rc.height() / im.y);
-            let sh = rc.size() / (im * sc);
-             let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), sh);
-            let tint = if the_dim { Color32::WHITE.gamma_multiply(0.45) } else { Color32::WHITE };
-            egui::Image::new((texture.id(), size1)).uv(uv).corner_radius(4).tint(tint).paint_at(ui, rc);
+        if let Some(images::State::Ready(clear, blurred)) = url.map(|url| self.images.get(url, hddn)) {
+            let texture = if hddn { blurred.as_ref() } else { Some(clear) };
+            if let Some(texture) = texture {
+                let im = clear.resolution_vec2();
+                let sc = (rc.width() / im.x).max(rc.height() / im.y);
+                let sh = rc.size() / (im * sc);
+                let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), sh);
+                let tint = if the_dim { Color32::WHITE.gamma_multiply(0.45) } else { Color32::WHITE };
+                egui::Image::new((texture.id(), size1)).uv(uv).corner_radius(4).tint(tint).paint_at(ui, rc);
+            }
         } else {
             ivy::nopic(ui.painter(), rc);
+        }
+        if mature {
+            let label = if hddn { tr!("Right-click to reveal") } else { tr!("Right-click to hide") };
+            response.clone().on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if size1.x > 150.0 {
+                let font = egui::FontId::proportional(13.0);
+                let text = ui.painter().layout_no_wrap(label.to_owned(), font, theme::TEXT);
+                let plate = egui::Rect::from_center_size(rc.center_bottom() - vec2(0.0, 16.0), text.size() + vec2(12.0, 6.0));
+                ui.painter().rect_filled(plate, 4, theme::RAISED);
+                ui.painter().galley(plate.center() - text.size() / 2.0, text, theme::TEXT);
+            }
         }
     }
 

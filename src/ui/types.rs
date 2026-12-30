@@ -1,7 +1,7 @@
 use super::*;
 
 pub enum Msg {
-    Image(String, bool, Option<ColorImage>),
+    Image(String, bool, bool, Option<super::images::ImagePair>),
     Installed { job: u64, replaces: Option<String>, result: Answer<Mod> },
     Page { request: u64, result: Answer<Page> },
     Categories   { kind: Kind, parent: Option<u64>,   result: Answer<Vec<gamebanana::Category>> },
@@ -37,6 +37,10 @@ pub enum Msg {
     Queued(Answer<Option<lists::Clicked>>),
     Member(u64, Answer<gamebanana::Member>),
     Links(bool, Answer<()>),
+    UpdateChecked(Answer<Option<crate::update::Offer>>),
+    UpdateDownloaded(Answer<PathBuf>),
+    #[cfg(windows)]
+    UpdateStarted(Answer<()>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -3,7 +3,7 @@ use super::*;
 impl App {
     pub fn recv3(&mut self,   msg: Msg) {
         match msg {
-            Msg::Image(url, xx, x2) => self.images.got(&self.ctx, url, xx, x2),
+            Msg::Image(url, xx, blur, x2) => self.images.got(&self.ctx, url, xx, blur, x2),
             Msg::Installed { job, replaces, result  } => {
                 let Some(i) = self.jobs.iter().position(|j| j.id == job) else { return };
                 let Job { name, progress, .. } = self.jobs.remove(i);
@@ -106,8 +106,45 @@ impl App {
             Msg::Queued(r) => self.far(r),
             Msg::Member(rqst, r) => self.who(rqst, r),
             Msg::Links(on, r) => self.links(on, r),
+            Msg::UpdateChecked(result) => {
+                self.updater.busy = false;
+                self.updater.checked = true;
+                match result {
+                    Ok(offer) => {
+                        self.updater.offer = offer;
+                        self.updater.error = None;
+                        self.updater.path = None;
+                    }
+                    Err(error) => self.updater.error = Some(error),
+                }
+            }
+            Msg::UpdateDownloaded(result) => {
+                self.updater.busy = false;
+                match result {
+                    Ok(path) => {
+                        self.updater.path = Some(path);
+                        self.updater.error = None;
+                    }
+                    Err(error) => self.updater.error = Some(error),
+                }
+            }
+            #[cfg(windows)]
+            Msg::UpdateStarted(result) => {
+                self.updater.busy = false;
+                match result {
+                    Ok(()) => {
+                        self.handed_over = true;
+                        self.leaving = true;
+                    }
+                    Err(error) => self.updater.error = Some(error),
+                }
+            }
             Msg::Traits(foun) => self.trtsdone(foun),
             Msg::Played(result2) => {
+                #[cfg(windows)]
+                if crate::update::installer_started() {
+                    return;
+                }
                 self.asked = Some(Instant::now());
                 self.handed_over = false;
                 if let Err(e) =  result2 {
@@ -159,6 +196,11 @@ impl App {
                 }
             }
             Msg::Front(text, ack) => {
+                #[cfg(windows)]
+                if crate::update::installer_started() {
+                    let _ = ack.send(());
+                    return;
+                }
                 self.leaving = false;
                 if crate::oneclick::is(&text) {
                     self.byurl(&text);

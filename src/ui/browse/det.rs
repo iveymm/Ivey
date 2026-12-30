@@ -59,8 +59,7 @@ impl App {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 16.0;
                             if !details3.images.is_empty() {
-                            let hidd   = details3.item.mature && !self.settings.show_mature;
-                            opn.large |= self.gal(ui, &details3.images, &mut opn.picture, hidd, tmp);
+                            opn.large |= self.gal(ui, &details3.images, &mut opn.picture, details3.item.kind, details3.item.id, details3.item.mature, tmp);
                         }
                         ui.vertical(|ui| {
                             let item = &details3.item;
@@ -120,14 +119,11 @@ impl App {
         stay
     }
 
-    pub fn gal(&mut self, ui: &mut Ui, imgs1: &[Picture], shown_val: &mut usize, hidden: bool, abc: egui::Vec2) -> bool {
+    pub fn gal(&mut self, ui: &mut Ui, imgs1: &[Picture], shown_val: &mut usize, kind: Kind, id: u64, mature: bool, abc: egui::Vec2) -> bool {
         let rect_2 = egui::Rect::from_min_size(ui.next_widget_position(), abc);
-        self.pic3(ui, imgs1.get(*shown_val).map(|p| p.small.as_str()), hidden, false, abc);
-        let count = imgs1.len();
-        if hidden {
-            return false;
-        }
         let whole = ui.interact(rect_2, ui.scope_id().with("enlarge"), Sense::click()).on_hover_cursor(egui::CursorIcon::ZoomIn);
+        self.pic3(ui, imgs1.get(*shown_val).map(|p| p.small.as_str()), mature, &Self::mature_key(kind, id), false, abc);
+        let count = imgs1.len();
           whole.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Enlarge the picture")));
         if whole.has_focus() {
             let l = egui::Stroke::new(2.0, theme::TEXT);
@@ -163,18 +159,25 @@ impl App {
         };
         let (count2, room) = (ims.len(), ctx.content_rect());
         let Some(picture) = ims.get(o.picture) else { return };
+        let mature = o.details.as_ref().is_some_and(|d| d.as_ref().is_ok_and(|d| d.item.mature));
+        let key = Self::mature_key(o.kind, o.id);
         let frame_x = egui::Frame::new().fill(theme::BG);
         let moda = egui::Modal::new(egui::Id::unique("large picture")).frame(frame_x).show(ctx, |ui| {
             let (rct, whole)   = ui.allocate_exact_size(room.size(), Sense::click());
-            let mut texture = match self.images.getbig(&picture.full) {
-                Shown::Ready(texture) => Ok(texture.clone()),
+            if mature && whole.secondary_clicked() {
+                self.toggle_mature(&key);
+            }
+            let hidden = self.mature_hidden(mature, &key);
+            let mut texture = match self.images.getbig(&picture.full, hidden) {
+                Shown::Ready(_, blurred) if hidden => blurred.clone().ok_or(tr!("Loading")),
+                Shown::Ready(clear, _) => Ok(clear.clone()),
                 Shown::Loading => Err(tr!("Loading")),
                 Shown::Failed => Err(tr!("The large picture could not be loaded")),
             };
             let note =   texture.as_ref().err().copied();
 
-            if let (Err(_), Shown::Ready(small)) = (&texture, self.images.get(&picture.small)) {
-                texture = Ok(small.clone());
+            if let (Err(_), Shown::Ready(clear, blurred)) = (&texture, self.images.get(&picture.small, hidden)) {
+                texture = if hidden { blurred.clone().ok_or(tr!("Loading")) } else { Ok(clear.clone()) };
             }
             if let Ok(texture) = &texture {
                     let len1   = texture.resolution_vec2();
@@ -193,6 +196,9 @@ impl App {
             };
             if let Some(note) = note {
                 plate(ui, egui::Align2::LEFT_BOTTOM, note.to_owned());
+            }
+            if mature {
+                plate(ui, egui::Align2::CENTER_TOP, if hidden { tr!("Right-click to reveal") } else { tr!("Right-click to hide") }.to_owned());
             }
             let pl = egui::Rect::from_min_size(rct.right_top() + vec2(-48.0, 12.0), vec2(36.0, 36.0));
             let cls = ui.put(pl, egui::Button::new("\u{00d7}"));

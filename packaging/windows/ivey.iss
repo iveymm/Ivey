@@ -31,8 +31,12 @@ Source: "{#PayloadDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[Tasks]
+Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+
 [Icons]
 Name: "{autoprograms}\ivey"; Filename: "{app}\ivey.exe"
+Name: "{userdesktop}\ivey"; Filename: "{app}\ivey.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\Ivey.ivey"; ValueType: string; ValueName: ""; ValueData: "URL:ivey"; Flags: uninsdeletekey

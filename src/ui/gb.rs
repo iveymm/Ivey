@@ -99,7 +99,7 @@ impl App {
             Some(Ok(m)) => {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    self.pic3(ui, m.pic.as_deref(), false, false, vec2(48.0, 48.0));
+                    self.pic3(ui, m.pic.as_deref(), false, "", false, vec2(48.0, 48.0));
                     ui.vertical(|ui| {
                         ui.add(egui::Label::new(RichText::new(&m.name).font(theme::bold(18.0))).truncate());
                         ui.label(muted(tr!("Member {0}", a.pair.member)));

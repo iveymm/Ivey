@@ -1,5 +1,16 @@
 use super::*;
 
+fn can_spawn_quiet(online: bool, handed_over: bool, installer_started: bool) -> bool {
+    online && !handed_over && !installer_started
+}
+
+fn installer_started() -> bool {
+    #[cfg(windows)]
+    { crate::update::installer_started() }
+    #[cfg(not(windows))]
+    { false }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         while let Ok(a_msg) = self.rx.try_recv() {
@@ -35,8 +46,7 @@ impl eframe::App for App {
         if self.online {
             let _ = std::fs::remove_file(call_mark());
         }
-        if self.online
-            && !self.handed_over
+        if can_spawn_quiet(self.online, self.handed_over, installer_started())
             && launch::is_unfi(&self.settings)
             && let Err(e) = crate::quiet::hand3()
         {

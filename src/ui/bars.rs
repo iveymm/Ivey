@@ -22,6 +22,11 @@ impl App {
                 ivy::leaf(ui.painter(), r.center() + vec2(0.0, 7.0), 16.0, 0.0, theme::ACCENT, theme::LEAF_DARK);
             }
             ui.heading(title);
+            if self.updater.offer.is_some() && self.view != View::Settings
+                && ui.button(tr!("Update available")).clicked()
+            {
+                self.view = View::Settings;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.view != View::Home {
                     self.play2(ui, vec2(96.0, 32.0), 15.0);

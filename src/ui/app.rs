@@ -13,9 +13,11 @@ impl App {
         let mut app3 = Self {
 
             images: images::Images::new(ctx, &tx, on1),
+            mature_toggled: HashSet::new(),
             game: ans1(steam::find(settings2.game_dir.as_deref())),
             share: Arc::new((settings2.ingest.into(), settings2.ingest_account.into())),
             prefs: settings::State::new(&settings2),
+            updater: settings::Updater::default(),
             ctx: ctx.clone(),
             tx,
             rx,
@@ -54,6 +56,7 @@ impl App {
             app3.wtch();
             app3.chk2();
             app3.gb_on();
+            app3.check_update();
             let used2: Vec<String>  = app3.library.mods.iter().filter_map(|m| m.thumb.clone()).collect();
             std::thread::spawn(move || images::prune(&used2));
         }

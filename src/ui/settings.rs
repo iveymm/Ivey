@@ -1,7 +1,7 @@
 use super::{Answer, App,  Msg, col1, line, muted, theme};
 use crate::shortcut::{self, Place};
 use crate::store::Settings;
-use crate::{ingest, lang, launch, steam};
+use crate::{ingest, lang, launch, steam, update};
 use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Ui, vec2};
 use std::hash::{BuildHasher, RandomState};
@@ -12,6 +12,113 @@ pub struct State {
     args: String,
     shared: usize,
     share_error: Option<String>,
+}
+
+pub struct Updater {
+    pub package: update::Package,
+    pub busy: bool,
+    pub checked: bool,
+    pub offer: Option<update::Offer>,
+    pub path: Option<std::path::PathBuf>,
+    pub error: Option<String>,
+}
+
+impl Default for Updater {
+    fn default() -> Self {
+        #[cfg(windows)]
+        let package = update::Package::Windows;
+        #[cfg(not(windows))]
+        let package = if Path::new("/.flatpak-info").exists() || std::env::var_os("FLATPAK_ID").is_some() {
+            update::Package::Flatpak
+        } else if std::fs::read_to_string("/etc/os-release").is_ok_and(|s| {
+            let s = s.to_ascii_lowercase();
+            ["fedora", "rhel", "suse", "centos", "rocky", "alma"].iter().any(|name| s.contains(name))
+        }) {
+            update::Package::Rpm
+        } else {
+            update::Package::Deb
+        };
+        Self { package, busy: false, checked: false, offer: None, path: None, error: None }
+    }
+}
+
+impl App {
+    pub(super) fn check_update(&mut self) {
+        if self.updater.busy || !self.online { return; }
+        self.updater.busy = true;
+        self.updater.error = None;
+        self.updater.offer = None;
+        self.updater.path = None;
+        let package = self.updater.package;
+        self.spawn(move || Msg::UpdateChecked(super::ans1(update::check(package))));
+    }
+
+    fn update_section(&mut self, ui: &mut Ui) {
+        ui.label(tr!("Installed version: {0}", env!("CARGO_PKG_VERSION")));
+        #[cfg(not(windows))]
+        {
+            let previous = self.updater.package;
+            ui.add_enabled_ui(!self.updater.busy, |ui| {
+                egui::ComboBox::from_id_salt("ivey-update-package")
+                    .selected_text(match self.updater.package {
+                        update::Package::Deb => tr!("Debian / Ubuntu (.deb)"),
+                        update::Package::Rpm => tr!("Fedora / RPM (.rpm)"),
+                        update::Package::Flatpak => tr!("Flatpak (.flatpak)"),
+                        update::Package::Windows => tr!("Windows setup"),
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.updater.package, update::Package::Deb, tr!("Debian / Ubuntu (.deb)"));
+                        ui.selectable_value(&mut self.updater.package, update::Package::Rpm, tr!("Fedora / RPM (.rpm)"));
+                        ui.selectable_value(&mut self.updater.package, update::Package::Flatpak, tr!("Flatpak (.flatpak)"));
+                    });
+            });
+            if previous != self.updater.package { self.check_update(); }
+        }
+        if ui.add_enabled(!self.updater.busy, egui::Button::new(tr!("Check for updates"))).clicked() {
+            self.check_update();
+        }
+        if self.updater.busy { note(ui, tr!("Checking or downloading in the background…")); }
+        if let Some(error) = &self.updater.error {
+            ui.add(egui::Label::new(RichText::new(error).color(theme::ERROR)).wrap());
+        }
+        if let Some(offer) = self.updater.offer.clone() {
+            ui.label(tr!("Version {0} is available", offer.version));
+            if ui.button(tr!("View release details")).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(offer.page.clone()));
+            }
+            if self.updater.path.is_none() {
+                if ui.add_enabled(!self.updater.busy, egui::Button::new(tr!("Download verified installer"))).clicked() {
+                    self.updater.busy = true;
+                    self.updater.error = None;
+                    self.spawn(move || Msg::UpdateDownloaded(super::ans1(update::download(&offer))));
+                }
+            } else if let Some(path) = self.updater.path.clone() {
+                ui.add(egui::Label::new(tr!("Downloaded: {0}", path.display())).wrap().selectable(true));
+                #[cfg(windows)]
+                {
+                    note(ui, tr!("ivey will close after setup starts. Follow the setup prompts to finish updating."));
+                    if ui.add_enabled(!self.updater.busy, egui::Button::new(tr!("Run setup now"))).clicked() {
+                        self.updater.busy = true;
+                        let offer = offer.clone();
+                        self.spawn(move || Msg::UpdateStarted(super::ans1(update::handoff(&offer, &path))));
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    note(ui, match self.updater.package {
+                        update::Package::Deb => tr!("Install this file with your Debian package manager (for example: sudo apt install /path/to/file.deb). Your system may require administrator approval."),
+                        update::Package::Rpm => tr!("Install this file with your RPM package manager (for example: sudo dnf install /path/to/file.rpm). Your system may require administrator approval."),
+                        update::Package::Flatpak => tr!("Install this file with Flatpak (for example: flatpak install --user /path/to/file.flatpak). Choose the installation scope you use."),
+                        update::Package::Windows => tr!("Use the Windows setup program."),
+                    });
+                    if ui.button(tr!("Copy installer path")).clicked() { ui.ctx().copy_text(path.display().to_string()); }
+                }
+            }
+            note(ui, tr!("SHA-256 checks the download against GitHub release metadata; it does not authenticate the publisher. Review the release before running an installer."));
+        } else if self.updater.checked && self.updater.error.is_none() {
+            note(ui, tr!("You have the latest stable version."));
+        }
+    }
 }
 
 impl State {
@@ -90,12 +197,14 @@ impl App {
                 sect(ui, tr!("Deadlock API"), |ui| self.api2(ui));
                 sect(ui, tr!("Catalog"), |ui| {
                     if ui.checkbox(&mut self.settings.show_mature, tr!("Show previews marked as mature")).changed() {
+                        self.mature_toggled.clear();
                         self.save_opts();
                     }
                 });
+                sect(ui, tr!("Application updates"), |ui| self.update_section(ui));
                 sect(ui, tr!("Game folder"), |ui| self.gamesect(ui));
                 madeby(ui);
-                ui.label(muted(tr!("ivey {0}. Named after Ivy, who was named after the ivy.", env!("CARGO_PKG_VERSION"))));
+                ui.label(muted(format!("ivey ver {}", env!("CARGO_PKG_VERSION"))));
                 ui.add_space(16.0);
             })
         });
