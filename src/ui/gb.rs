@@ -12,6 +12,7 @@ pub struct Asked {
 pub struct State {
     pair: Option<Pair>,
     error: Option<String>,
+    links_error: Option<String>,
     checked: bool,
     wake: Option<mpsc::Sender<()>>,
 }
@@ -24,9 +25,7 @@ impl App {
             Ok(p) => self.gb.pair = p,
             Err(e) => self.gb.error = Some(format!("{e:#}")),
         }
-        if self.settings.links {
-            self.spawn(|| Msg::Links(true, ans1(oneclick::on())));
-        }
+        self.spawn(|| Msg::Links(ans1(oneclick::on())));
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             loop {
@@ -78,12 +77,12 @@ impl App {
         }
     }
 
-    pub fn links(&mut self, on: bool, r: Answer<()>) {
+    pub fn links(&mut self, r: Answer<()>) {
         if let Err(e) = r {
-            self.settings.links = !on;
-            self.fail(tr!("The links could not be changed: {0}", e));
+            let error = tr!("The links could not be changed: {0}", e);
+            self.gb.links_error = Some(error.clone());
+            self.fail(error);
         }
-        self.save_opts();
     }
 
     pub fn pairwin(&mut self, ui: &mut Ui, a: &mut Asked) -> bool {
@@ -145,22 +144,19 @@ impl App {
 
     pub fn gbsect(&mut self, ui: &mut Ui) {
         let note = |ui: &mut Ui, s: &str| ui.add(egui::Label::new(muted(s)).wrap());
-        if ui.checkbox(&mut self.settings.links, tr!("Install with one click from the site")).changed() {
-            let on = self.settings.links;
-            self.spawn(move || Msg::Links(on, ans1(if on { oneclick::on() } else { oneclick::off() })));
+        if let Some(error) = &self.gb.links_error {
+            ui.add(egui::Label::new(RichText::new(error).color(theme::ERROR)).wrap());
         }
         note(ui, tr!("Press the 1-click button for ivey on a mod's page, and the mod installs here."));
         let Some(name) = self.gb.pair.as_ref().map(|p| p.name.clone()) else {
-            if self.settings.links {
-                ui.add_space(8.0);
-                ui.label(tr!("Queue mods from your phone"));
-                note(
-                    ui,
-                    tr!(
-                        "On a mod's page on this computer, press the arrow next to the 1-click button, choose Enroll & Pair, then Enroll and Pair. After that, Remote Install on any device sends mods here."
-                    ),
-                );
-            }
+            ui.add_space(8.0);
+            ui.label(tr!("Queue mods from your phone"));
+            note(
+                ui,
+                tr!(
+                    "On a mod's page on this computer, press the arrow next to the 1-click button, choose Enroll & Pair, then Enroll and Pair. After that, Remote Install on any device sends mods here."
+                ),
+            );
             return;
         };
         ui.add_space(8.0);

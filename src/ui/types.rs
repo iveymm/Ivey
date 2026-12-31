@@ -36,7 +36,7 @@ pub enum Msg {
     Clicked(lists::Clicked),
     Queued(Answer<Option<lists::Clicked>>),
     Member(u64, Answer<gamebanana::Member>),
-    Links(bool, Answer<()>),
+    Links(Answer<()>),
     UpdateChecked(Answer<Option<crate::update::Offer>>),
     UpdateDownloaded(Answer<PathBuf>),
     #[cfg(windows)]

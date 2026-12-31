@@ -105,7 +105,7 @@ impl App {
             Msg::Clicked(o) => self.clickdone(o, false),
             Msg::Queued(r) => self.far(r),
             Msg::Member(rqst, r) => self.who(rqst, r),
-            Msg::Links(on, r) => self.links(on, r),
+            Msg::Links(r) => self.links(r),
             Msg::UpdateChecked(result) => {
                 self.updater.busy = false;
                 self.updater.checked = true;
