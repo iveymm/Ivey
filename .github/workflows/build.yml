@@ -11,7 +11,27 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    name: test
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ${{ github.workflow }}-test-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Run Rust tests (debug)
+        run: cargo test --locked
+
   version:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.read.outputs.version }}
@@ -43,6 +63,7 @@ jobs:
           PY
 
   windows:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: version
     runs-on: windows-2022
     steps:
@@ -148,6 +169,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     uses: ./.github/workflows/package-linux.yml
     permissions:
       contents: read
